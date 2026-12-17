@@ -106,7 +106,7 @@ await initDatabase(
 );
 
 app.disable("x-powered-by");
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "3mb" }));
 app.use((request, response, next) => {
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -571,6 +571,75 @@ const customCompanionPayload = (row) => ({
   isCustom: true
 });
 
+const portraitGenerationTimes = new Map();
+const portraitStyles = {
+  "neon-noir": "cinematic neon noir portrait, deep violet and burgundy lighting, premium editorial photography",
+  "soft-cinema": "soft cinematic portrait, warm practical light, restrained film still atmosphere",
+  "after-hours": "after-hours editorial portrait, low ambient light, sophisticated intimate mood",
+  studio: "sculptural monochrome studio portrait, clean fashion editorial lighting",
+  "warm-film": "warm 35mm film portrait, gentle grain, natural window light, intimate editorial mood"
+};
+
+app.post("/api/custom-companions/generate-portrait", async (request, response) => {
+  const identity = await getIdentity(request, response, true);
+  const identityKey = identity.type === "user" ? `user:${identity.user.id}` : `guest:${identity.guestId}`;
+  const lastGeneration = portraitGenerationTimes.get(identityKey) || 0;
+  if (now() - lastGeneration < 45_000) {
+    return response.status(429).json({
+      error: "Portrait generation is cooling down. Please wait about 45 seconds and try again."
+    });
+  }
+
+  const description = String(request.body?.description || "").trim().slice(0, 600);
+  const style = String(request.body?.style || "neon-noir");
+  if (description.length < 3) {
+    return response.status(400).json({ error: "Describe the portrait you want." });
+  }
+  if (/(child|minor|teen|underage|nude|naked|explicit porn|genital|裸体|儿童|未成年)/i.test(description)) {
+    return response.status(400).json({
+      error: "Portrait generation only supports fictional, fully clothed adults. Please revise the description."
+    });
+  }
+
+  const safeDescription = description
+    .replace(/\b(sexy|seductive|erotic)\b/gi, "magnetic")
+    .replace(/\b(bare|topless|lingerie)\b/gi, "fully clothed");
+  const stylePrompt = portraitStyles[style] || portraitStyles["neon-noir"];
+  const prompt = [
+    "Tasteful premium editorial portrait of a fictional adult person.",
+    safeDescription,
+    stylePrompt,
+    "Adult, 21 years or older, fully clothed, non-explicit, no nudity, shoulders-up or three-quarter portrait, direct or thoughtful gaze.",
+    "No text, no watermark, no logo, no real celebrity likeness. Vertical portrait composition."
+  ].join(" ");
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=640&height=896&model=turbo&nologo=true&seed=${Math.floor(Math.random() * 2_000_000_000)}`;
+
+  try {
+    const upstream = await fetch(url, {
+      headers: { "User-Agent": "VELA/0.2 portrait service" }
+    });
+    if (!upstream.ok) {
+      if (upstream.status === 402 || upstream.status === 429 || upstream.status === 503) {
+        return response.status(429).json({
+          error: "The free portrait service is temporarily busy. Try again in about a minute or upload your own image."
+        });
+      }
+      throw new Error(`Portrait service failed: ${upstream.status}`);
+    }
+    const contentType = upstream.headers.get("content-type") || "image/jpeg";
+    if (!contentType.startsWith("image/")) throw new Error("Portrait service returned a non-image response");
+    const bytes = Buffer.from(await upstream.arrayBuffer());
+    if (bytes.length > 900_000) throw new Error("Generated portrait is too large");
+    portraitGenerationTimes.set(identityKey, now());
+    return response.json({
+      image: `data:${contentType.split(";")[0]};base64,${bytes.toString("base64")}`
+    });
+  } catch (error) {
+    console.error("Portrait generation error:", error);
+    return response.status(502).json({ error: "Could not generate a portrait right now. You can upload an image instead." });
+  }
+});
+
 app.get("/api/custom-companions", async (request, response) => {
   const identity = await getIdentity(request, response, true);
   const owner = ownerWhere(identity);
@@ -600,6 +669,8 @@ app.post("/api/custom-companions", async (request, response) => {
     : [];
   const allowedImages = ["/images/aya.jpg", "/images/soren.jpg", "/images/mira-v2.jpg"];
   const allowedAccents = ["rose", "violet", "amber"];
+  const isUploadedImage =
+    /^data:image\/(?:jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(image) && image.length <= 1_200_000;
 
   if (!name) return response.status(400).json({ error: "Give your character a name." });
   if (!Number.isInteger(age) || age < 18 || age > 99) {
@@ -608,7 +679,9 @@ app.post("/api/custom-companions", async (request, response) => {
   if (!role) return response.status(400).json({ error: "Add a role or occupation." });
   if (traits.length === 0) return response.status(400).json({ error: "Add at least one personality trait." });
   if (!opening) return response.status(400).json({ error: "Write an opening line." });
-  if (!allowedImages.includes(image)) return response.status(400).json({ error: "Invalid portrait." });
+  if (!allowedImages.includes(image) && !isUploadedImage) {
+    return response.status(400).json({ error: "Portrait must be a preset or a compressed JPEG, PNG or WebP upload." });
+  }
   if (!allowedAccents.includes(accent)) return response.status(400).json({ error: "Invalid accent." });
 
   const prompt = [

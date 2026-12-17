@@ -52,6 +52,12 @@ export const createCustomCompanion = (input: {
     body: JSON.stringify(input)
   });
 
+export const generatePortrait = (description: string, style: string) =>
+  request<{ image: string }>("/api/custom-companions/generate-portrait", {
+    method: "POST",
+    body: JSON.stringify({ description, style })
+  });
+
 export const ensureConversation = (companionId: string, opening: string) =>
   request<ConversationPayload>(`/api/conversations/${encodeURIComponent(companionId)}/ensure`, {
     method: "POST",

@@ -36,6 +36,7 @@ import { companions, patternLabels, scenes, suggestions } from "./lib/data";
 import {
   createCustomCompanion,
   ensureConversation,
+  generatePortrait,
   getCustomCompanions,
   login,
   logout,
@@ -1137,6 +1138,11 @@ function CharacterCreator({
     accent: "rose" as Companion["accent"],
     label: "Aya"
   });
+  const [portraitMode, setPortraitMode] = useState<"presets" | "upload" | "ai">("presets");
+  const [theme, setTheme] = useState("neon-noir");
+  const [aiDescription, setAiDescription] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [portraitError, setPortraitError] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -1145,6 +1151,81 @@ function CharacterCreator({
     { image: "/images/soren.jpg", accent: "amber" as const, label: "Soren" },
     { image: "/images/mira-v2.jpg", accent: "violet" as const, label: "Mira" }
   ];
+  const themes = [
+    { id: "neon-noir", label: "Neon Noir", accent: "violet" as const },
+    { id: "soft-cinema", label: "Soft Cinema", accent: "rose" as const },
+    { id: "after-hours", label: "After Hours", accent: "rose" as const },
+    { id: "studio", label: "Studio", accent: "amber" as const },
+    { id: "warm-film", label: "Warm Film", accent: "amber" as const }
+  ];
+
+  const compressUpload = (file: File) =>
+    new Promise<string>((resolve, reject) => {
+      if (!file.type.startsWith("image/")) {
+        reject(new Error("Choose an image file."));
+        return;
+      }
+      if (file.size > 6 * 1024 * 1024) {
+        reject(new Error("Image must be smaller than 6 MB."));
+        return;
+      }
+      const image = new Image();
+      const objectUrl = URL.createObjectURL(file);
+      image.onload = () => {
+        const maxWidth = 640;
+        const maxHeight = 896;
+        const scale = Math.min(maxWidth / image.width, maxHeight / image.height, 1);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+        const context = canvas.getContext("2d");
+        if (!context) {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error("Could not process this image."));
+          return;
+        }
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(objectUrl);
+        resolve(canvas.toDataURL("image/jpeg", 0.82));
+      };
+      image.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error("Could not read this image."));
+      };
+      image.src = objectUrl;
+    });
+
+  const handleUpload = async (file?: File) => {
+    if (!file) return;
+    setPortraitError("");
+    try {
+      const image = await compressUpload(file);
+      setPortrait({ image, accent: theme ? (themes.find((item) => item.id === theme)?.accent ?? "rose") : "rose", label: "Uploaded" });
+    } catch (uploadError) {
+      setPortraitError(uploadError instanceof Error ? uploadError.message : "Could not process this image.");
+    }
+  };
+
+  const handleGenerate = async () => {
+    setPortraitError("");
+    if (aiDescription.trim().length < 3) {
+      setPortraitError("Describe their face, hair, clothing and mood.");
+      return;
+    }
+    setGenerating(true);
+    try {
+      const result = await generatePortrait(aiDescription, theme);
+      setPortrait({
+        image: result.image,
+        accent: themes.find((item) => item.id === theme)?.accent ?? "violet",
+        label: "AI portrait"
+      });
+    } catch (generationError) {
+      setPortraitError(generationError instanceof Error ? generationError.message : "Could not generate the portrait.");
+    } finally {
+      setGenerating(false);
+    }
+  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -1212,19 +1293,78 @@ function CharacterCreator({
               </p>
             </div>
 
-            <div className="creator-portrait-row">
-              {portraits.map((item) => (
-                <button
-                  type="button"
-                  className={`creator-portrait ${portrait.image === item.image ? "selected" : ""}`}
-                  key={item.image}
-                  onClick={() => setPortrait(item)}
-                >
-                  <img src={item.image} alt={item.label} />
-                  <span>{item.label}</span>
-                </button>
-              ))}
+            <div className="portrait-mode-tabs">
+              <button type="button" className={portraitMode === "presets" ? "active" : ""} onClick={() => setPortraitMode("presets")}>
+                Presets
+              </button>
+              <button type="button" className={portraitMode === "upload" ? "active" : ""} onClick={() => setPortraitMode("upload")}>
+                Upload
+              </button>
+              <button type="button" className={portraitMode === "ai" ? "active" : ""} onClick={() => setPortraitMode("ai")}>
+                AI portrait
+              </button>
             </div>
+
+            {portraitMode === "presets" ? (
+              <div className="creator-portrait-row">
+                {portraits.map((item) => (
+                  <button
+                    type="button"
+                    className={`creator-portrait ${portrait.image === item.image ? "selected" : ""}`}
+                    key={item.image}
+                    onClick={() => setPortrait(item)}
+                  >
+                    <img src={item.image} alt={item.label} />
+                    <span>{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            {portraitMode === "upload" ? (
+              <label className="portrait-upload">
+                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => void handleUpload(event.target.files?.[0])} />
+                <span className="new-avatar">
+                  <Plus size={19} />
+                </span>
+                <span>
+                  <strong>Upload your portrait</strong>
+                  <small>JPEG, PNG or WebP · automatically cropped and compressed</small>
+                </span>
+              </label>
+            ) : null}
+
+            {portraitMode === "ai" ? (
+              <div className="ai-portrait-panel">
+                <div className="theme-row">
+                  {themes.map((item) => (
+                    <button
+                      type="button"
+                      key={item.id}
+                      className={theme === item.id ? "active" : ""}
+                      onClick={() => setTheme(item.id)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  rows={3}
+                  maxLength={600}
+                  value={aiDescription}
+                  onChange={(event) => setAiDescription(event.target.value)}
+                  placeholder="Describe their face, hair, clothing and mood. Example: silver ear cuff, dark bob, black silk shirt, quiet and magnetic."
+                />
+                <button type="button" className="button button-ghost full" onClick={() => void handleGenerate()} disabled={generating}>
+                  <Sparkles size={15} /> {generating ? "Generating portrait…" : "Generate AI portrait"}
+                </button>
+                <small className="ai-portrait-note">
+                  Fictional adults only · fully clothed and non-explicit · one free generation per minute
+                </small>
+              </div>
+            ) : null}
+
+            {portraitError ? <div className="auth-error">{portraitError}</div> : null}
 
             <div className="creator-field-grid">
               <label>
