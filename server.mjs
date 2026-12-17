@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
+import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 import { all, databaseMode, get, initDatabase, run } from "./db.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -408,6 +409,72 @@ const normalizeDirective = (directive) => {
 
 const fallbackReply = (companion) =>
   `“I'm here. Tell me the part that matters most.”\n\n${companion?.name || "Your companion"} stays with the moment instead of rushing it.\n\nWhat do you want to happen next?`;
+
+const ttsCache = new Map();
+const maxTtsCacheEntries = 80;
+
+const sichuanFlavor = (text) =>
+  text
+    .replace(/为什么/g, "为啥子")
+    .replace(/什么/g, "啥子")
+    .replace(/没有/g, "没得")
+    .replace(/可以/g, "要得")
+    .replace(/这里/g, "这儿")
+    .replace(/那里/g, "那儿")
+    .replace(/吗([？?])/g, "嘛$1")
+    .replace(/呢([？?])/g, "喃$1");
+
+app.get("/api/tts", async (request, response) => {
+  const text = String(request.query.text || "").trim().slice(0, 1800);
+  if (!text) return response.status(400).json({ error: "Text is required." });
+
+  const isChinese = /[\u3400-\u9fff]/.test(text);
+  const voice = isChinese ? "zh-CN-XiaoyiNeural" : "en-US-AvaMultilingualNeural";
+  const spokenText = isChinese ? sichuanFlavor(text) : text;
+  const enthusiastic = /[!！]/.test(spokenText);
+  const hesitant = /(\.\.\.|…)/.test(spokenText);
+  const question = /[?？]/.test(spokenText);
+  const prosody = isChinese
+    ? { rate: enthusiastic ? "+8%" : "+3%", pitch: "+30Hz", volume: "+10%" }
+    : {
+        rate: enthusiastic ? "+5%" : hesitant ? "-10%" : question ? "-4%" : "-2%",
+        pitch: enthusiastic ? "+14Hz" : hesitant ? "-4Hz" : question ? "+8Hz" : "+5Hz",
+        volume: "+8%"
+      };
+  const cacheKey = crypto
+    .createHash("sha256")
+    .update(`${voice}|${prosody.rate}|${prosody.pitch}|${spokenText}`)
+    .digest("hex");
+  const cached = ttsCache.get(cacheKey);
+  if (cached) {
+    response.setHeader("Content-Type", "audio/mpeg");
+    response.setHeader("Cache-Control", "public, max-age=3600");
+    return response.send(cached);
+  }
+
+  try {
+    const tts = new MsEdgeTTS({ connectionTimeoutMs: 15000, synthesisTimeoutMs: 60000 });
+    await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    const { audioStream } = tts.toStream(spokenText, prosody);
+    const chunks = [];
+    for await (const chunk of audioStream) chunks.push(chunk);
+    tts.close();
+    const audio = Buffer.concat(chunks);
+    if (audio.length < 1000) throw new Error("TTS returned empty audio");
+
+    if (ttsCache.size >= maxTtsCacheEntries) {
+      const oldestKey = ttsCache.keys().next().value;
+      if (oldestKey) ttsCache.delete(oldestKey);
+    }
+    ttsCache.set(cacheKey, audio);
+    response.setHeader("Content-Type", "audio/mpeg");
+    response.setHeader("Cache-Control", "public, max-age=3600");
+    response.send(audio);
+  } catch (error) {
+    console.error("TTS error:", error);
+    response.status(502).json({ error: "Voice playback is temporarily unavailable." });
+  }
+});
 
 app.get("/api/health", (_request, response) => {
   response.json({

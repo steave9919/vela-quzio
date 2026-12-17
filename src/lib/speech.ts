@@ -25,6 +25,8 @@ type RecognitionInstance = {
 
 type RecognitionConstructor = new () => RecognitionInstance;
 
+let currentAudio: HTMLAudioElement | null = null;
+
 const getRecognitionConstructor = () => {
   const candidate = window as unknown as {
     SpeechRecognition?: RecognitionConstructor;
@@ -34,8 +36,7 @@ const getRecognitionConstructor = () => {
 };
 
 export const speechRecognitionSupported = () => Boolean(getRecognitionConstructor());
-export const speechSynthesisSupported = () =>
-  "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+export const speechSynthesisSupported = () => "Audio" in window;
 
 export const createSpeechRecognizer = (
   onFinal: (text: string) => void,
@@ -75,55 +76,28 @@ export const createSpeechRecognizer = (
   return recognition;
 };
 
-const cleanSpeechText = (text: string) =>
-  text
-    .replace(/[*_#>`]/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 1800);
-
-const voiceSettings = (companion: Companion) => {
-  if (companion.accent === "violet") return { rate: 1.03, pitch: 1.12 };
-  if (companion.accent === "amber") return { rate: 0.9, pitch: 0.9 };
-  return { rate: 0.93, pitch: 1.02 };
-};
-
 export const stopSpeaking = () => {
-  if (speechSynthesisSupported()) window.speechSynthesis.cancel();
+  if (currentAudio) {
+    currentAudio.pause();
+    currentAudio.currentTime = 0;
+    currentAudio = null;
+  }
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
 };
 
 export const speakCompanionText = (text: string, companion: Companion) => {
   if (!speechSynthesisSupported() || !text.trim()) return;
-  const synth = window.speechSynthesis;
-  if (synth.speaking || synth.pending) synth.cancel();
-  try {
-    synth.resume();
-  } catch {
-    // Some mobile browsers expose resume but reject it before the first utterance.
-  }
+  stopSpeaking();
 
-  const utterance = new SpeechSynthesisUtterance(cleanSpeechText(text));
-  const settings = voiceSettings(companion);
-  utterance.rate = settings.rate;
-  utterance.pitch = settings.pitch;
-  utterance.volume = 1;
-
-  const voices = synth.getVoices();
-  const isChinese = /[\u3400-\u9fff]/.test(text);
-  const language = isChinese ? "zh" : "en";
-  const matchingVoices = voices.filter((voice) => voice.lang.toLowerCase().startsWith(language));
-  const voice =
-    matchingVoices.find((candidate) =>
-      companion.voice.toLowerCase().includes("male") ||
-      companion.voice.toLowerCase().includes("低") ||
-      companion.voice.toLowerCase().includes("沉")
-        ? /male|man|yunxi|yunyang|liang/i.test(candidate.name)
-        : /female|woman|xiaoxiao|xiaoyi|siqi/i.test(candidate.name)
-    ) ?? matchingVoices[0];
-
-  if (voice) utterance.voice = voice;
-  utterance.onerror = (event) => {
-    console.warn("Speech synthesis failed:", event.error);
-  };
-  synth.speak(utterance);
+  const params = new URLSearchParams({
+    text: text.slice(0, 1800),
+    accent: companion.accent,
+    character: companion.name
+  });
+  const audio = new Audio(`/api/tts?${params.toString()}`);
+  audio.preload = "auto";
+  currentAudio = audio;
+  void audio.play().catch((error) => {
+    console.warn("Voice playback failed:", error);
+  });
 };
