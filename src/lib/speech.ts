@@ -94,7 +94,13 @@ export const stopSpeaking = () => {
 
 export const speakCompanionText = (text: string, companion: Companion) => {
   if (!speechSynthesisSupported() || !text.trim()) return;
-  stopSpeaking();
+  const synth = window.speechSynthesis;
+  if (synth.speaking || synth.pending) synth.cancel();
+  try {
+    synth.resume();
+  } catch {
+    // Some mobile browsers expose resume but reject it before the first utterance.
+  }
 
   const utterance = new SpeechSynthesisUtterance(cleanSpeechText(text));
   const settings = voiceSettings(companion);
@@ -102,7 +108,7 @@ export const speakCompanionText = (text: string, companion: Companion) => {
   utterance.pitch = settings.pitch;
   utterance.volume = 1;
 
-  const voices = window.speechSynthesis.getVoices();
+  const voices = synth.getVoices();
   const isChinese = /[\u3400-\u9fff]/.test(text);
   const language = isChinese ? "zh" : "en";
   const matchingVoices = voices.filter((voice) => voice.lang.toLowerCase().startsWith(language));
@@ -116,5 +122,8 @@ export const speakCompanionText = (text: string, companion: Companion) => {
     ) ?? matchingVoices[0];
 
   if (voice) utterance.voice = voice;
-  window.speechSynthesis.speak(utterance);
+  utterance.onerror = (event) => {
+    console.warn("Speech synthesis failed:", event.error);
+  };
+  synth.speak(utterance);
 };

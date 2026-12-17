@@ -565,7 +565,32 @@ function ChatView({
   };
 
   const speakMessage = (message: Message) => {
+    if (!speechSynthesisSupported()) {
+      onNotify("This mobile browser does not support voice playback.");
+      return;
+    }
     speakCompanionText(message.text, companion);
+  };
+
+  const toggleVoice = () => {
+    const next = !voiceOn;
+    if (!next) {
+      setVoiceOn(false);
+      stopSpeaking();
+      return;
+    }
+    if (!speechSynthesisSupported()) {
+      onNotify("This mobile browser does not support voice playback.");
+      return;
+    }
+    setVoiceOn(true);
+    const lastCompanionMessage = [...messages].reverse().find((message) => message.role === "companion");
+    if (lastCompanionMessage) {
+      lastSpokenId.current = lastCompanionMessage.id;
+      speakCompanionText(lastCompanionMessage.text, companion);
+    } else {
+      onNotify("Send a message first, then tap the speaker again.");
+    }
   };
 
   const startListening = () => {
@@ -625,9 +650,8 @@ function ChatView({
         <div className="chat-header-actions">
           <button
             className={`icon-button ${voiceOn ? "voice-active" : ""}`}
-            onClick={() => setVoiceOn((current) => !current)}
+            onClick={toggleVoice}
             aria-label={voiceOn ? "Turn voice off" : "Turn voice on"}
-            disabled={!speechSynthesisSupported()}
           >
             {voiceOn ? <Volume2 size={19} /> : <VolumeX size={19} />}
           </button>
