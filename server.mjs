@@ -820,7 +820,16 @@ app.post("/api/conversations/:companionId/reset", async (request, response) => {
 });
 
 const distPath = path.join(__dirname, "dist");
-app.use(express.static(distPath, { maxAge: process.env.NODE_ENV === "production" ? "1h" : 0 }));
+app.use(
+  express.static(distPath, {
+    maxAge: process.env.NODE_ENV === "production" ? "1h" : 0,
+    setHeaders: (response, filePath) => {
+      if (filePath.endsWith(".html")) {
+        response.setHeader("Cache-Control", "no-store, max-age=0");
+      }
+    }
+  })
+);
 app.use((_request, response) => {
   response.sendFile(path.join(distPath, "index.html"), (error) => {
     if (error) {
