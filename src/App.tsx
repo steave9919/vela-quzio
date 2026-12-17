@@ -1,0 +1,1574 @@
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bluetooth,
+  Check,
+  ChevronRight,
+  CircleStop,
+  Cloud,
+  Cpu,
+  Eye,
+  Heart,
+  Home,
+  Link2,
+  LockKeyhole,
+  LogOut,
+  Mail,
+  MessageCircle,
+  Mic,
+  Play,
+  Plus,
+  Radio,
+  Send,
+  Settings,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  UserRound,
+  Users,
+  Volume2,
+  Waves,
+  X,
+  Zap
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { companions, patternLabels, scenes, suggestions } from "./lib/data";
+import {
+  ensureConversation,
+  login,
+  logout,
+  sendConversationMessage,
+  signup,
+  startConversationScene
+} from "./lib/api";
+import type {
+  AuthState,
+  Companion,
+  Message,
+  ProfileState,
+  Scene,
+  ToyDirective,
+  ToyState
+} from "./lib/types";
+
+type View = "discover" | "chat" | "scenes" | "device" | "profile";
+
+const brand = "VELA";
+
+const initialProfile: ProfileState = {
+  ageVerified: false,
+  displayName: "Alex",
+  freeMessages: 8,
+  joinedAt: Date.now()
+};
+
+const initialToy: ToyState = {
+  connected: false,
+  mode: "demo",
+  name: "Demo device",
+  intensity: 0,
+  pattern: "steady",
+  aiControl: true,
+  maxIntensity: 78,
+  consent: false
+};
+
+const emptyAuth: AuthState = {
+  user: null,
+  isGuest: true,
+  guestMessageLimit: 3,
+  guestMessageCount: 0,
+  remainingGuestMessages: 3,
+  requiresLogin: false,
+  googleEnabled: false
+};
+
+const useStoredState = <T,>(key: string, initialValue: T) => {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const raw = window.localStorage.getItem(key);
+      return raw ? (JSON.parse(raw) as T) : initialValue;
+    } catch {
+      return initialValue;
+    }
+  });
+
+  useEffect(() => {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  }, [key, value]);
+
+  return [value, setValue] as const;
+};
+
+const formatTime = (value: number) =>
+  new Intl.DateTimeFormat("en", {
+    hour: "2-digit",
+    minute: "2-digit"
+  }).format(value);
+
+const clamp = (value: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, value));
+
+const localMessageId = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `pending-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+const sceneOpening = (companion: Companion) =>
+  companion.id === "aya"
+    ? "The last visitor left twenty minutes ago. I locked the front door, but I kept the key in my hand.\n\nWe have the room to ourselves. Choose where you want to stand."
+    : companion.id === "soren"
+      ? "The studio is empty. The city looks like a drawing through the rain.\n\nOne room. One rule. You choose both, and I'll take care of the rest."
+      : "The booth is warm and the city has gone quiet. I pull one headphone away from my ear.\n\nTell me whether you want the rhythm to lead, or whether you want to fight it.";
+
+function BrandMark() {
+  return (
+    <div className="brand-mark" aria-hidden="true">
+      <span />
+      <span />
+      <i />
+    </div>
+  );
+}
+
+function AgeGate({ onAccept }: { onAccept: () => void }) {
+  const [checked, setChecked] = useState(false);
+  return (
+    <div className="age-gate">
+      <div className="age-gate-glow age-gate-glow-a" />
+      <div className="age-gate-glow age-gate-glow-b" />
+      <div className="age-gate-card">
+        <div className="brand-lockup">
+          <BrandMark />
+          <span>{brand}</span>
+        </div>
+        <p className="eyebrow">Private by design · 18+</p>
+        <h1>Stories that touch back.</h1>
+        <p className="age-copy">
+          VELA is an original prototype for adult companionship, connected play and shared stories. You must be 18 or older to enter.
+        </p>
+        <label className="check-row">
+          <input type="checkbox" checked={checked} onChange={(event) => setChecked(event.target.checked)} />
+          <span className="custom-check">{checked ? <Check size={14} /> : null}</span>
+          <span>I confirm that I am at least 18 years old.</span>
+        </label>
+        <button className="button button-primary full" disabled={!checked} onClick={onAccept}>
+          Enter VELA <ArrowRight size={17} />
+        </button>
+        <div className="trust-line">
+          <LockKeyhole size={14} /> Demo data stays on this device
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Avatar({
+  companion,
+  size = "medium",
+  active = false
+}: {
+  companion: Companion;
+  size?: "small" | "medium" | "large";
+  active?: boolean;
+}) {
+  return (
+    <div className={`avatar avatar-${size} accent-${companion.accent} ${active ? "is-active" : ""}`}>
+      <img src={companion.image} alt={`${companion.name}, ${companion.role}`} />
+      <span className="online-dot" />
+    </div>
+  );
+}
+
+function NavItem({
+  active,
+  label,
+  icon,
+  onClick
+}: {
+  active: boolean;
+  label: string;
+  icon: React.ReactNode;
+  onClick: () => void;
+}) {
+  return (
+    <button className={`nav-item ${active ? "active" : ""}`} onClick={onClick}>
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
+}
+
+function ShellSidebar({
+  view,
+  setView,
+  auth,
+  toy,
+  selectedCompanion
+}: {
+  view: View;
+  setView: (view: View) => void;
+  auth: AuthState;
+  toy: ToyState;
+  selectedCompanion: Companion;
+}) {
+  return (
+    <aside className="sidebar">
+      <button className="brand-button" onClick={() => setView("discover")}>
+        <div className="brand-lockup">
+          <BrandMark />
+          <span>{brand}</span>
+        </div>
+      </button>
+      <p className="side-tagline">Stories that touch back.</p>
+
+      <nav className="side-nav">
+        <NavItem active={view === "discover"} label="Discover" icon={<Home size={19} />} onClick={() => setView("discover")} />
+        <NavItem active={view === "chat"} label="Conversations" icon={<MessageCircle size={19} />} onClick={() => setView("chat")} />
+        <NavItem active={view === "scenes"} label="Scenes" icon={<Sparkles size={19} />} onClick={() => setView("scenes")} />
+        <NavItem active={view === "device"} label="Connected room" icon={<Waves size={19} />} onClick={() => setView("device")} />
+      </nav>
+
+      <div className="sidebar-spacer" />
+
+      <button className="side-profile" onClick={() => setView("profile")}>
+        <Avatar companion={selectedCompanion} size="small" />
+        <div>
+          <strong>{auth.user?.name || "Guest"}</strong>
+          <span>
+            {auth.user
+              ? toy.connected
+                ? "Toy connected"
+                : "Signed in"
+              : `${auth.remainingGuestMessages} free messages left`}
+          </span>
+        </div>
+        <ChevronRight size={17} />
+      </button>
+    </aside>
+  );
+}
+
+function MobileNav({ view, setView }: { view: View; setView: (view: View) => void }) {
+  return (
+    <nav className="mobile-nav">
+      <NavItem active={view === "discover"} label="Home" icon={<Home size={20} />} onClick={() => setView("discover")} />
+      <NavItem active={view === "chat"} label="Chat" icon={<MessageCircle size={20} />} onClick={() => setView("chat")} />
+      <NavItem active={view === "scenes"} label="Scenes" icon={<Sparkles size={20} />} onClick={() => setView("scenes")} />
+      <NavItem active={view === "device"} label="Toy" icon={<Waves size={20} />} onClick={() => setView("device")} />
+      <NavItem active={view === "profile"} label="You" icon={<UserRound size={20} />} onClick={() => setView("profile")} />
+    </nav>
+  );
+}
+
+function DiscoverView({
+  profile,
+  auth,
+  toy,
+  selectedCompanion,
+  onSelectCompanion,
+  onOpenChat,
+  onStartScene,
+  onOpenDevice,
+  onOpenPlans
+}: {
+  profile: ProfileState;
+  auth: AuthState;
+  toy: ToyState;
+  selectedCompanion: Companion;
+  onSelectCompanion: (id: string) => void;
+  onOpenChat: () => void;
+  onStartScene: (scene: Scene) => void;
+  onOpenDevice: () => void;
+  onOpenPlans: () => void;
+}) {
+  return (
+    <div className="page discover-page">
+      <header className="page-topbar">
+        <div>
+          <p className="eyebrow">Tuesday, after dark</p>
+          <h2>Good evening, {auth.user?.name || profile.displayName}.</h2>
+        </div>
+        <button className="icon-button top-avatar" onClick={() => undefined} aria-label="Profile">
+          <span>{(auth.user?.name || profile.displayName).slice(0, 1)}</span>
+        </button>
+      </header>
+
+      <section className={`hero-companion accent-${selectedCompanion.accent}`}>
+        <img src={selectedCompanion.image} alt="" />
+        <div className="hero-vignette" />
+        <div className="hero-content">
+          <div className="hero-kicker">
+            <span className="live-dot" />
+            {selectedCompanion.status}
+          </div>
+          <div className="hero-main">
+            <p className="eyebrow">Your companion tonight</p>
+            <h1>{selectedCompanion.name}</h1>
+            <p className="hero-tagline">{selectedCompanion.tagline}</p>
+            <div className="hero-actions">
+              <button className="button button-light" onClick={onOpenChat}>
+                <MessageCircle size={17} /> Continue
+              </button>
+              <button className="round-button glass-button" onClick={() => onSelectCompanion("mira")} aria-label="Shuffle companion">
+                <Sparkles size={17} />
+              </button>
+            </div>
+          </div>
+          <div className="hero-meta">
+            <span>{selectedCompanion.age}</span>
+            <span>{selectedCompanion.role}</span>
+            <span>{selectedCompanion.location.split(" · ")[1]}</span>
+          </div>
+        </div>
+      </section>
+
+      <section className="section-block">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">Pick up a mood</p>
+            <h3>Tonight's scenes</h3>
+          </div>
+          <button className="text-button" onClick={() => onStartScene(scenes[0])}>
+            See all <ChevronRight size={15} />
+          </button>
+        </div>
+        <div className="scene-rail">
+          {scenes.slice(0, 3).map((scene) => (
+            <button className="scene-mini" key={scene.id} onClick={() => onStartScene(scene)}>
+              <img src={scene.image} alt="" />
+              <div className="scene-mini-overlay" />
+              <div className="scene-mini-content">
+                <span>{scene.mood}</span>
+                <strong>{scene.title}</strong>
+                <small>{scene.subtitle}</small>
+              </div>
+              <span className="scene-play">
+                <Play size={15} fill="currentColor" />
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="section-block">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">Your circle</p>
+            <h3>Who's close tonight?</h3>
+          </div>
+        </div>
+        <div className="companion-row">
+          {companions.map((companion) => (
+            <button
+              className={`companion-chip ${selectedCompanion.id === companion.id ? "selected" : ""}`}
+              key={companion.id}
+              onClick={() => onSelectCompanion(companion.id)}
+            >
+              <Avatar companion={companion} size="medium" active={selectedCompanion.id === companion.id} />
+              <span>
+                <strong>{companion.name}</strong>
+                <small>{companion.traits[0]}</small>
+              </span>
+            </button>
+          ))}
+          <button className="companion-chip companion-new">
+            <span className="new-avatar">
+              <Plus size={19} />
+            </span>
+            <span>
+              <strong>Create</strong>
+              <small>Your own</small>
+            </span>
+          </button>
+        </div>
+      </section>
+
+      <section className="connected-card">
+        <div className="connected-orbit">
+          <Waves size={24} />
+        </div>
+        <div className="connected-copy">
+          <p className="eyebrow">Connected room</p>
+          <h3>{toy.connected ? `${toy.name} is ready` : "Let the story reach you."}</h3>
+          <p>
+            {toy.connected
+              ? `AI control is ${toy.aiControl ? "on" : "off"}. Current intensity ${toy.intensity}%.`
+              : "Pair a compatible toy. You stay in control with a hard limit and a one-tap stop."}
+          </p>
+        </div>
+        <button className={`button ${toy.connected ? "button-ghost" : "button-primary"}`} onClick={onOpenDevice}>
+          {toy.connected ? "Open controls" : "Connect toy"}
+        </button>
+      </section>
+
+      <section className="plan-banner">
+        <div>
+          <p className="eyebrow">VELA Plus</p>
+          <h3>Deeper memory. More scenes. Her voice in the room.</h3>
+        </div>
+        <button className="button button-outline-light" onClick={onOpenPlans}>
+          View plans
+        </button>
+      </section>
+    </div>
+  );
+}
+
+function MessageBubble({ message, companion }: { message: Message; companion: Companion }) {
+  if (message.role === "system") {
+    return (
+      <div className="scene-divider">
+        <Sparkles size={13} />
+        <span>{message.text}</span>
+      </div>
+    );
+  }
+
+  const isUser = message.role === "user";
+  return (
+    <div className={`message-row ${isUser ? "user" : "companion"}`}>
+      {!isUser ? <Avatar companion={companion} size="small" /> : null}
+      <div className="message-stack">
+        <div className={`message-bubble ${isUser ? "user-bubble" : "companion-bubble"}`}>
+          {message.text.split("\n").map((line, index) =>
+            line ? <p key={`${message.id}-${index}`}>{line}</p> : <br key={`${message.id}-${index}`} />
+          )}
+        </div>
+        <div className="message-meta">
+          <span>{formatTime(message.createdAt)}</span>
+          {message.directive && message.directive.pattern !== "stop" ? (
+            <span className="toy-message-pill">
+              <Waves size={11} /> {message.directive.intensity}% · {patternLabels[message.directive.pattern]}
+            </span>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TypingBubble({ companion }: { companion: Companion }) {
+  return (
+    <div className="message-row companion typing-row">
+      <Avatar companion={companion} size="small" />
+      <div className="typing-bubble">
+        <span />
+        <span />
+        <span />
+      </div>
+    </div>
+  );
+}
+
+function ChatView({
+  companion,
+  messages,
+  activeScene,
+  toy,
+  auth,
+  loading,
+  onBack,
+  onExitScene,
+  onRequireAuth,
+  onSend,
+  onOpenDevice,
+  onOpenMemory,
+  sending
+}: {
+  companion: Companion;
+  messages: Message[];
+  activeScene: Scene | null;
+  toy: ToyState;
+  auth: AuthState;
+  loading: boolean;
+  onBack: () => void;
+  onExitScene: () => void;
+  onRequireAuth: () => void;
+  onSend: (text: string) => Promise<void>;
+  onOpenDevice: () => void;
+  onOpenMemory: () => void;
+  sending: boolean;
+}) {
+  const [draft, setDraft] = useState("");
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [messages.length, sending]);
+
+  const submit = async (text: string) => {
+    const clean = text.trim();
+    if (!clean || sending) return;
+    setDraft("");
+    await onSend(clean);
+  };
+
+  return (
+    <div className="chat-page">
+      <header className="chat-header">
+        <button className="icon-button" onClick={onBack} aria-label="Back">
+          <ArrowLeft size={20} />
+        </button>
+        <div className="chat-person">
+          <Avatar companion={companion} size="small" />
+          <div>
+            <strong>{companion.name}</strong>
+            <span>
+              <i className="online-dot-inline" /> {companion.status}
+            </span>
+          </div>
+        </div>
+        <div className="chat-header-actions">
+          <button className="icon-button" onClick={onOpenMemory} aria-label="Memory">
+            <Eye size={19} />
+          </button>
+          <button className="icon-button" onClick={onOpenDevice} aria-label="Device">
+            <SlidersHorizontal size={19} />
+          </button>
+        </div>
+      </header>
+
+      {activeScene ? (
+        <div className="active-scene-bar">
+          <span>
+            <Sparkles size={14} /> Live scene
+          </span>
+          <strong>{activeScene.title}</strong>
+          <small>Setting only · keep talking naturally</small>
+          <button onClick={onExitScene} aria-label="Exit scene">
+            <X size={14} />
+          </button>
+        </div>
+      ) : null}
+
+      <div className="chat-scroll" ref={scrollRef}>
+        <div className="chat-date">Tonight · private room</div>
+        <div className="memory-note">
+          <Sparkles size={13} />
+          <span>{companion.name} remembers how you like to begin.</span>
+          <button onClick={onOpenMemory}>View</button>
+        </div>
+
+        {messages.map((message) => (
+          <MessageBubble key={message.id} message={message} companion={companion} />
+        ))}
+        {loading && messages.length === 0 ? (
+          <div className="chat-loading">Opening the private room…</div>
+        ) : null}
+        {sending ? <TypingBubble companion={companion} /> : null}
+      </div>
+
+      <div className="composer-wrap">
+        {auth.requiresLogin ? (
+          <div className="auth-gate-inline">
+            <div className="auth-gate-icon">
+              <LockKeyhole size={18} />
+            </div>
+            <div>
+              <strong>Your free guest messages are complete.</strong>
+              <p>Create an account to keep this conversation. Your existing messages will move with you.</p>
+            </div>
+            <button className="button button-primary" onClick={onRequireAuth}>
+              Continue
+            </button>
+          </div>
+        ) : (
+          <>
+            {toy.connected ? (
+              <button className="composer-device" onClick={onOpenDevice}>
+                <span className="device-pulse">
+                  <Waves size={13} />
+                </span>
+                <span>
+                  {companion.name} can feel the room · {toy.aiControl ? "AI control on" : "Manual"}
+                </span>
+                <strong>{toy.intensity}%</strong>
+              </button>
+            ) : (
+              <button className="composer-device muted" onClick={onOpenDevice}>
+                <Bluetooth size={13} />
+                <span>Connect a toy to let the story reach you</span>
+                <ChevronRight size={14} />
+              </button>
+            )}
+
+            <div className="suggestion-row">
+              {suggestions.slice(0, 3).map((suggestion) => (
+                <button key={suggestion} onClick={() => submit(suggestion)}>
+                  {suggestion}
+                </button>
+              ))}
+            </div>
+
+            {!auth.user ? (
+              <div className="guest-message-count">
+                <LockKeyhole size={11} />
+                {auth.remainingGuestMessages} free guest message{auth.remainingGuestMessages === 1 ? "" : "s"} left
+              </div>
+            ) : null}
+
+            <div className="composer">
+              <button className="composer-plus" aria-label="Add">
+                <Plus size={20} />
+              </button>
+              <textarea
+                rows={1}
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    void submit(draft);
+                  }
+                }}
+                placeholder={`Message ${companion.name}…`}
+              />
+              {draft ? (
+                <button className="send-button" onClick={() => submit(draft)} aria-label="Send">
+                  <Send size={18} />
+                </button>
+              ) : (
+                <button className="send-button ghost" aria-label="Voice">
+                  <Mic size={19} />
+                </button>
+              )}
+            </div>
+            <p className="composer-note">AI companions are fictional. You are always in control.</p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ScenesView({
+  onStartScene,
+  selectedCompanion
+}: {
+  onStartScene: (scene: Scene) => void;
+  selectedCompanion: Companion;
+}) {
+  return (
+    <div className="page scenes-page">
+      <header className="page-topbar">
+        <div>
+          <p className="eyebrow">Curated for tonight</p>
+          <h2>Choose a scene.</h2>
+        </div>
+        <button className="icon-button">
+          <SlidersHorizontal size={19} />
+        </button>
+      </header>
+
+      <div className="filter-row">
+        <button className="filter-pill active">For you</button>
+        <button className="filter-pill">Slow burn</button>
+        <button className="filter-pill">Direct</button>
+        <button className="filter-pill">Couples</button>
+        <button className="filter-pill">Voice</button>
+      </div>
+
+      <section className="scene-editorial">
+        <img src={scenes[0].image} alt="" />
+        <div className="scene-editorial-overlay" />
+        <div className="scene-editorial-copy">
+          <p className="eyebrow">Tonight's feature · with {selectedCompanion.name}</p>
+          <h1>After Hours</h1>
+          <p>The gallery is closed. She has one key, and no intention of hurrying.</p>
+          <button className="button button-light" onClick={() => onStartScene(scenes[0])}>
+            <Play size={16} fill="currentColor" /> Begin scene
+          </button>
+        </div>
+        <span className="feature-length">12 min</span>
+      </section>
+
+      <div className="scene-grid">
+        {scenes.map((scene, index) => (
+          <button className={`scene-card scene-card-${index + 1}`} key={scene.id} onClick={() => onStartScene(scene)}>
+            <img src={scene.image} alt="" />
+            <div className="scene-card-shade" />
+            <div className="scene-card-top">
+              <span>{scene.mood}</span>
+              <span>{scene.minutes} min</span>
+            </div>
+            <div className="scene-card-bottom">
+              <strong>{scene.title}</strong>
+              <p>{scene.subtitle}</p>
+            </div>
+          </button>
+        ))}
+      </div>
+
+      <section className="build-scene-card">
+        <div className="build-icon">
+          <Sparkles size={23} />
+        </div>
+        <div>
+          <p className="eyebrow">Make it yours</p>
+          <h3>Build a scene from a sentence.</h3>
+          <p>Choose a place, a mood and one rule. The scene sets the room; the conversation stays yours.</p>
+        </div>
+        <button className="round-button light-round">
+          <ArrowRight size={18} />
+        </button>
+      </section>
+    </div>
+  );
+}
+
+function ConnectionRing({ toy }: { toy: ToyState }) {
+  const ring = toy.connected ? toy.intensity : 0;
+  return (
+    <div className={`connection-ring ${toy.connected ? "connected" : ""}`} style={{ "--level": `${ring * 3.6}deg` } as React.CSSProperties}>
+      <div className="connection-ring-inner">
+        <Waves size={28} />
+        <strong>{toy.connected ? `${toy.intensity}%` : "Off"}</strong>
+        <span>{toy.connected ? patternLabels[toy.pattern] : "Not connected"}</span>
+      </div>
+    </div>
+  );
+}
+
+function DeviceView({
+  toy,
+  setToy,
+  companion,
+  notify
+}: {
+  toy: ToyState;
+  setToy: React.Dispatch<React.SetStateAction<ToyState>>;
+  companion: Companion;
+  notify: (message: string) => void;
+}) {
+  const [connecting, setConnecting] = useState(false);
+
+  const connectDemo = () => {
+    setConnecting(true);
+    window.setTimeout(() => {
+      setToy((current) => ({
+        ...current,
+        connected: true,
+        consent: true,
+        name: "VELA Demo · Pulse",
+        intensity: 18,
+        pattern: "wave"
+      }));
+      setConnecting(false);
+      notify("Demo device connected");
+    }, 850);
+  };
+
+  const disconnect = () => {
+    setToy((current) => ({
+      ...current,
+      connected: false,
+      intensity: 0,
+      pattern: "stop",
+      consent: false
+    }));
+    notify("Device disconnected");
+  };
+
+  const updateIntensity = (value: number) => {
+    if (!toy.connected) return;
+    setToy((current) => ({
+      ...current,
+      intensity: clamp(value, 0, current.maxIntensity),
+      pattern: value === 0 ? "stop" : current.pattern === "stop" ? "steady" : current.pattern
+    }));
+  };
+
+  const setPattern = (pattern: ToyDirective["pattern"]) => {
+    if (!toy.connected) return;
+    setToy((current) => ({
+      ...current,
+      pattern,
+      intensity: pattern === "stop" ? 0 : Math.max(12, current.intensity)
+    }));
+  };
+
+  return (
+    <div className="page device-page">
+      <header className="page-topbar">
+        <div>
+          <p className="eyebrow">Connected room</p>
+          <h2>The story reaches you.</h2>
+        </div>
+        <button className="icon-button">
+          <ShieldCheck size={19} />
+        </button>
+      </header>
+
+      <section className="device-hero">
+        <ConnectionRing toy={toy} />
+        <div className="device-hero-copy">
+          <div className="status-line">
+            <span className={toy.connected ? "status-dot connected" : "status-dot"} />
+            {toy.connected ? `${toy.name} connected` : "No toy connected"}
+          </div>
+          <h3>{toy.connected ? `${companion.name} can shape the room.` : "Pair once. Stay in control."}</h3>
+          <p>
+            {toy.connected
+              ? "The AI can choose only from your approved patterns and intensity range. You can stop instantly at any time."
+              : "Try the demo device, or connect a supported toy through a local bridge. Nothing starts until you explicitly allow it."}
+          </p>
+          {toy.connected ? (
+            <button className="button button-danger" onClick={disconnect}>
+              <CircleStop size={17} /> Disconnect
+            </button>
+          ) : (
+            <button className="button button-primary" onClick={connectDemo} disabled={connecting}>
+              <Bluetooth size={17} /> {connecting ? "Pairing…" : "Connect demo device"}
+            </button>
+          )}
+        </div>
+      </section>
+
+      <section className="device-panel">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">Manual control</p>
+            <h3>Intensity</h3>
+          </div>
+          <strong className="intensity-value">{toy.intensity}%</strong>
+        </div>
+        <input
+          className="intensity-slider"
+          type="range"
+          min="0"
+          max={toy.maxIntensity}
+          value={toy.intensity}
+          onChange={(event) => updateIntensity(Number(event.target.value))}
+          disabled={!toy.connected}
+          style={{ "--fill": `${(toy.intensity / toy.maxIntensity) * 100}%` } as React.CSSProperties}
+        />
+        <div className="slider-labels">
+          <span>0</span>
+          <span>Your limit · {toy.maxIntensity}%</span>
+        </div>
+
+        <div className="pattern-grid">
+          {(["steady", "pulse", "wave", "rise"] as const).map((pattern) => (
+            <button
+              key={pattern}
+              className={`pattern-button ${toy.pattern === pattern ? "active" : ""}`}
+              onClick={() => setPattern(pattern)}
+              disabled={!toy.connected}
+            >
+              {pattern === "steady" ? <Radio size={17} /> : pattern === "pulse" ? <Zap size={17} /> : pattern === "wave" ? <Waves size={17} /> : <ArrowRight size={17} />}
+              {patternLabels[pattern]}
+            </button>
+          ))}
+        </div>
+
+        <button className="stop-button" onClick={() => setPattern("stop")} disabled={!toy.connected}>
+          <CircleStop size={18} />
+          Stop everything
+        </button>
+      </section>
+
+      <section className="safety-grid">
+        <div className="safety-card">
+          <ShieldCheck size={20} />
+          <div>
+            <h3>Hard limit</h3>
+            <p>Set an absolute ceiling the AI can never exceed.</p>
+          </div>
+          <strong>{toy.maxIntensity}%</strong>
+        </div>
+        <label className="safety-card toggle-card">
+          <div>
+            <h3>AI control</h3>
+            <p>Let {companion.name} choose from approved patterns.</p>
+          </div>
+          <input
+            type="checkbox"
+            checked={toy.aiControl}
+            onChange={(event) => setToy((current) => ({ ...current, aiControl: event.target.checked }))}
+          />
+          <span className="switch" />
+        </label>
+        <div className="safety-card">
+          <LockKeyhole size={20} />
+          <div>
+            <h3>Session consent</h3>
+            <p>Control permission ends when the room closes.</p>
+          </div>
+          <span className="consent-chip">{toy.consent ? "Granted" : "Required"}</span>
+        </div>
+      </section>
+
+      <section className="device-connect-card">
+        <div className="connect-card-icon">
+          <Link2 size={20} />
+        </div>
+        <div>
+          <p className="eyebrow">Real hardware</p>
+          <h3>Lovense and multi-brand bridge</h3>
+          <p>
+            The prototype ships with a demo adapter. The production adapter is designed for Lovense Remote and Buttplug / Intiface, exposed through a local bridge so credentials never live in the browser.
+          </p>
+        </div>
+        <ChevronRight size={19} />
+      </section>
+    </div>
+  );
+}
+
+function ProfileView({
+  profile,
+  auth,
+  toy,
+  companion,
+  onOpenPlans,
+  onOpenMemory,
+  onSignIn,
+  onLogout,
+  aiMode,
+}: {
+  profile: ProfileState;
+  auth: AuthState;
+  toy: ToyState;
+  companion: Companion;
+  onOpenPlans: () => void;
+  onOpenMemory: () => void;
+  onSignIn: () => void;
+  onLogout: () => void;
+  aiMode: "checking" | "demo" | "model";
+}) {
+  const displayName = auth.user?.name || profile.displayName;
+  return (
+    <div className="page profile-page">
+      <header className="page-topbar">
+        <div>
+          <p className="eyebrow">Your private space</p>
+          <h2>{displayName}'s VELA.</h2>
+        </div>
+        <button className="icon-button">
+          <Settings size={19} />
+        </button>
+      </header>
+
+      <section className="profile-card">
+        <div className="profile-orb">
+          <span>{displayName.slice(0, 1)}</span>
+        </div>
+        <div>
+          <h3>{displayName}</h3>
+          <p>
+            {auth.user
+              ? auth.user.email
+              : `Guest · ${auth.remainingGuestMessages} of ${auth.guestMessageLimit} messages left`}
+          </p>
+        </div>
+        {auth.user ? (
+          <button className="button button-ghost" onClick={onLogout}>
+            <LogOut size={15} /> Sign out
+          </button>
+        ) : (
+          <button className="button button-light" onClick={onSignIn}>
+            Sign in
+          </button>
+        )}
+      </section>
+
+      <div className="profile-grid">
+        <button className="profile-tile tall" onClick={onOpenMemory}>
+          <div className="tile-top">
+            <Sparkles size={19} />
+            <ChevronRight size={17} />
+          </div>
+          <div>
+            <p className="eyebrow">Memory room</p>
+            <h3>What {companion.name} remembers</h3>
+            <p>Your companion's memories are private to this account.</p>
+          </div>
+        </button>
+
+        <button className="profile-tile" onClick={onOpenPlans}>
+          <Heart size={19} />
+          <h3>Relationship</h3>
+          <p>Growing · 6 nights together</p>
+        </button>
+
+        <div className="profile-tile">
+          <Waves size={19} />
+          <h3>Connected toy</h3>
+          <p>{toy.connected ? toy.name : "Not connected"}</p>
+        </div>
+      </div>
+
+      <section className="settings-list">
+        <button className="settings-row" onClick={auth.user ? undefined : onSignIn}>
+          <div className="settings-icon">
+            <Mail size={18} />
+          </div>
+          <div>
+            <strong>Account</strong>
+            <span>{auth.user ? auth.user.email : "Email or Google sign-in required after 3 messages"}</span>
+          </div>
+          <span className={`mini-status ${auth.user ? "good" : ""}`}>
+            {auth.user ? "Secured" : "Guest"}
+          </span>
+        </button>
+        <div className="settings-row">
+          <div className="settings-icon">
+            {aiMode === "model" ? <Cloud size={18} /> : <Cpu size={18} />}
+          </div>
+          <div>
+            <strong>Intelligence</strong>
+            <span>{aiMode === "model" ? "Connected model" : aiMode === "demo" ? "Local demo intelligence" : "Checking…"}</span>
+          </div>
+          <span className={`mini-status ${aiMode === "model" ? "good" : ""}`}>
+            {aiMode === "model" ? "Live" : "Demo"}
+          </span>
+        </div>
+        <button className="settings-row">
+          <div className="settings-icon">
+            <ShieldCheck size={18} />
+          </div>
+          <div>
+            <strong>Privacy & safety</strong>
+            <span>Hard limits · consent · data controls</span>
+          </div>
+          <ChevronRight size={17} />
+        </button>
+        <button className="settings-row">
+          <div className="settings-icon">
+            <Volume2 size={18} />
+          </div>
+          <div>
+            <strong>Voice & sound</strong>
+            <span>Voice notes · ambient sound</span>
+          </div>
+          <ChevronRight size={17} />
+        </button>
+        <button className="settings-row">
+          <div className="settings-icon">
+            <Users size={18} />
+          </div>
+          <div>
+            <strong>Partner mode</strong>
+            <span>Invite someone into a private room</span>
+          </div>
+          <span className="soon-chip">Soon</span>
+        </button>
+      </section>
+
+      {!auth.user ? (
+        <button className="reset-button" onClick={onSignIn}>
+          Create an account or sign in
+        </button>
+      ) : null}
+      <p className="prototype-note">
+        VELA v0.2 · Account isolation enabled. Conversations are scoped to the signed-in user on the server.
+      </p>
+    </div>
+  );
+}
+
+function MemoryModal({
+  companion,
+  memories,
+  onClose
+}: {
+  companion: Companion;
+  memories: string[];
+  onClose: () => void;
+}) {
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div className="modal memory-modal" onMouseDown={(event) => event.stopPropagation()}>
+        <button className="modal-close" onClick={onClose}>
+          <X size={19} />
+        </button>
+        <Avatar companion={companion} size="large" />
+        <p className="eyebrow">Memory room</p>
+        <h2>What {companion.name} carries forward.</h2>
+        <p className="modal-subtitle">You can remove a memory at any time. It will stop shaping the conversation immediately.</p>
+        <div className="memory-list">
+          {memories.map((memory, index) => (
+            <div className="memory-item" key={memory}>
+              <span>{String(index + 1).padStart(2, "0")}</span>
+              <p>{memory}</p>
+              <button aria-label="Remove memory">
+                <X size={15} />
+              </button>
+            </div>
+          ))}
+        </div>
+        <button className="button button-primary full" onClick={onClose}>
+          Keep these memories
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AuthModal({
+  required,
+  googleEnabled,
+  onClose,
+  onSuccess
+}: {
+  required: boolean;
+  googleEnabled: boolean;
+  onClose: () => void;
+  onSuccess: () => Promise<void>;
+}) {
+  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError("");
+    setLoading(true);
+    try {
+      if (mode === "signup") {
+        await signup(email, password, name);
+      } else {
+        await login(email, password);
+      }
+      await onSuccess();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Sign-in failed.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop auth-backdrop" onMouseDown={required ? undefined : onClose}>
+      <div className="modal auth-modal" onMouseDown={(event) => event.stopPropagation()}>
+        {!required ? (
+          <button className="modal-close" onClick={onClose}>
+            <X size={19} />
+          </button>
+        ) : null}
+        <div className="auth-mark">
+          <LockKeyhole size={21} />
+        </div>
+        <p className="eyebrow">{required ? "Your 3 guest messages are complete" : "Private account"}</p>
+        <h2>{required ? "Sign in to keep going." : "Keep your story yours."}</h2>
+        <p className="modal-subtitle">
+          Your conversations are isolated to your account. Nobody else can open your private rooms from their account.
+        </p>
+
+        <div className="auth-tabs">
+          <button className={mode === "login" ? "active" : ""} onClick={() => setMode("login")}>
+            Sign in
+          </button>
+          <button className={mode === "signup" ? "active" : ""} onClick={() => setMode("signup")}>
+            Create account
+          </button>
+        </div>
+
+        <form className="auth-form" onSubmit={submit}>
+          {mode === "signup" ? (
+            <label>
+              <span>Name</span>
+              <input value={name} onChange={(event) => setName(event.target.value)} placeholder="How should we call you?" />
+            </label>
+          ) : null}
+          <label>
+            <span>Email</span>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="you@example.com"
+              autoComplete="email"
+            />
+          </label>
+          <label>
+            <span>Password</span>
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="At least 8 characters"
+              autoComplete={mode === "signup" ? "new-password" : "current-password"}
+            />
+          </label>
+          {error ? <div className="auth-error">{error}</div> : null}
+          <button className="button button-primary full" type="submit" disabled={loading}>
+            <Mail size={16} />
+            {loading ? "Working…" : mode === "signup" ? "Create account" : "Continue with email"}
+          </button>
+        </form>
+
+        {googleEnabled ? (
+          <>
+            <div className="auth-divider">
+              <span>or</span>
+            </div>
+            <a className="google-button" href="/api/auth/google">
+              <span className="google-g">G</span>
+              Continue with Google
+            </a>
+          </>
+        ) : (
+          <p className="auth-config-note">Google sign-in is ready in code but not configured yet.</p>
+        )}
+
+        <div className="auth-trust">
+          <ShieldCheck size={13} /> Server-side sessions · private conversation records
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PlansModal({ onClose, onChoose }: { onClose: () => void; onChoose: () => void }) {
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div className="modal plans-modal" onMouseDown={(event) => event.stopPropagation()}>
+        <button className="modal-close" onClick={onClose}>
+          <X size={19} />
+        </button>
+        <p className="eyebrow">Go deeper</p>
+        <h2>Choose how close you want to get.</h2>
+        <p className="modal-subtitle">This is a prototype checkout. No payment will be taken.</p>
+        <div className="plan-options">
+          <button className="plan-option">
+            <span>Free</span>
+            <strong>$0</strong>
+            <small>8 messages · demo device</small>
+          </button>
+          <button className="plan-option featured" onClick={onChoose}>
+            <span className="popular">Most chosen</span>
+            <span>Plus</span>
+            <strong>$9.99<small>/mo</small></strong>
+            <small>Unlimited chat · memory · AI toy control</small>
+          </button>
+          <button className="plan-option" onClick={onChoose}>
+            <span>Duo</span>
+            <strong>$14.99<small>/mo</small></strong>
+            <small>Everything in Plus · partner room · two devices</small>
+          </button>
+        </div>
+        <div className="plan-trust">
+          <LockKeyhole size={14} /> Cancel anytime · private billing descriptor
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Toast({ message }: { message: string }) {
+  return (
+    <div className="toast">
+      <Check size={16} />
+      {message}
+    </div>
+  );
+}
+
+export default function App() {
+  const [profile, setProfile] = useStoredState<ProfileState>("vela-profile-v2", initialProfile);
+  const [toy, setToy] = useStoredState<ToyState>("vela-toy-v2", initialToy);
+  const [selectedCompanionId, setSelectedCompanionId] = useStoredState<string>("vela-companion-v2", "aya");
+  const [view, setView] = useState<View>("discover");
+  const [sending, setSending] = useState(false);
+  const [conversationLoading, setConversationLoading] = useState(true);
+  const [showMemory, setShowMemory] = useState(false);
+  const [showPlans, setShowPlans] = useState(false);
+  const [showAuth, setShowAuth] = useState(false);
+  const [toast, setToast] = useState("");
+  const [aiMode, setAiMode] = useState<"checking" | "demo" | "model">("checking");
+  const [auth, setAuth] = useState<AuthState>(emptyAuth);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [memories, setMemories] = useState<string[]>([]);
+  const [activeScene, setActiveScene] = useState<Scene | null>(null);
+
+  const selectedCompanion = useMemo(
+    () => companions.find((companion) => companion.id === selectedCompanionId) ?? companions[0],
+    [selectedCompanionId]
+  );
+  const displayedMemories = memories.length ? memories : selectedCompanion.memories;
+
+  const notify = (message: string) => {
+    setToast(message);
+    window.setTimeout(() => setToast(""), 2200);
+  };
+
+  const applyConversation = (payload: {
+    messages: Message[];
+    memories: string[];
+    auth: AuthState;
+    sceneId: string | null;
+  }) => {
+    setMessages(payload.messages);
+    setMemories(payload.memories);
+    setAuth(payload.auth);
+    setActiveScene(payload.sceneId ? scenes.find((scene) => scene.id === payload.sceneId) ?? null : null);
+  };
+
+  const loadConversation = async (companionId: string) => {
+    const companion = companions.find((item) => item.id === companionId) ?? companions[0];
+    setConversationLoading(true);
+    try {
+      const payload = await ensureConversation(companionId, companion.opening.join("\n\n"));
+      applyConversation(payload);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not open this conversation.");
+    } finally {
+      setConversationLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetch("/api/health")
+      .then((response) => response.json())
+      .then((data: { aiConfigured?: boolean }) => setAiMode(data.aiConfigured ? "model" : "demo"))
+      .catch(() => setAiMode("demo"));
+  }, []);
+
+  useEffect(() => {
+    if (!profile.ageVerified) return;
+    let cancelled = false;
+    setConversationLoading(true);
+    const companion = companions.find((item) => item.id === selectedCompanionId) ?? companions[0];
+    ensureConversation(companion.id, companion.opening.join("\n\n"))
+      .then((payload) => {
+        if (!cancelled) applyConversation(payload);
+      })
+      .catch((error) => {
+        if (!cancelled) notify(error instanceof Error ? error.message : "Could not open this conversation.");
+      })
+      .finally(() => {
+        if (!cancelled) setConversationLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [profile.ageVerified, selectedCompanionId]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const authResult = params.get("auth");
+    if (authResult === "google-ok") {
+      notify("Google account connected");
+      window.history.replaceState({}, "", window.location.pathname);
+      void loadConversation(selectedCompanionId);
+    } else if (authResult === "google-error") {
+      notify("Google sign-in could not be completed");
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
+
+  const acceptAge = () => {
+    setProfile((current) => ({ ...current, ageVerified: true }));
+  };
+
+  const selectCompanion = (id: string) => {
+    setSelectedCompanionId(id);
+    setActiveScene(null);
+    notify(`${companions.find((companion) => companion.id === id)?.name ?? "Companion"} is close`);
+  };
+
+  const openChat = () => {
+    setView("chat");
+  };
+
+  const startScene = async (scene: Scene) => {
+    const companion = companions.find((item) => item.id === scene.companionId) ?? companions[0];
+    setSelectedCompanionId(companion.id);
+    setView("chat");
+    try {
+      await ensureConversation(companion.id, companion.opening.join("\n\n"));
+      const payload = await startConversationScene(companion.id, scene, sceneOpening(companion));
+      applyConversation(payload);
+      notify(`Scene started: ${scene.title}`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not start this scene.");
+    }
+  };
+
+  const updateToyFromDirective = (directive?: ToyDirective) => {
+    if (!directive || !toy.connected || !toy.aiControl) return;
+    const intensity = directive.pattern === "stop" ? 0 : clamp(directive.intensity, 0, toy.maxIntensity);
+    setToy((current) => ({
+      ...current,
+      intensity,
+      pattern: directive.pattern
+    }));
+  };
+
+  const sendMessage = async (text: string) => {
+    if (!profile.ageVerified || sending) return;
+    if (auth.requiresLogin) {
+      setShowAuth(true);
+      return;
+    }
+
+    const pending: Message = {
+      id: localMessageId(),
+      role: "user",
+      text,
+      createdAt: Date.now()
+    };
+    setMessages((current) => [...current, pending]);
+    setSending(true);
+
+    try {
+      const response = await sendConversationMessage(
+        selectedCompanion,
+        text,
+        activeScene,
+        toy.connected,
+        toy.aiControl
+      );
+      setMessages((current) => [
+        ...current.filter((message) => message.id !== pending.id),
+        response.userMessage,
+        response.companionMessage
+      ]);
+      setAuth(response.auth);
+      updateToyFromDirective(response.directive);
+      if (response.auth.requiresLogin) {
+        notify("Three guest messages used — sign in to continue");
+      }
+    } catch (error) {
+      setMessages((current) => current.filter((message) => message.id !== pending.id));
+      const requestError = error as Error & { code?: string; payload?: { auth?: AuthState } };
+      if (requestError.code === "AUTH_REQUIRED") {
+        if (requestError.payload?.auth) setAuth(requestError.payload.auth);
+        setShowAuth(true);
+      } else {
+        notify(requestError.message || "Message could not be sent.");
+      }
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleAuthSuccess = async () => {
+    setShowAuth(false);
+    notify("Signed in — your guest conversation was moved to your account");
+    await loadConversation(selectedCompanionId);
+    setView("chat");
+  };
+
+  const handleLogout = async () => {
+    try {
+      await logout();
+      await loadConversation(selectedCompanionId);
+      setShowAuth(false);
+      notify("Signed out");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not sign out.");
+    }
+  };
+
+  const choosePlan = () => {
+    setShowPlans(false);
+    notify("Plus activated for this prototype");
+  };
+
+  if (!profile.ageVerified) {
+    return <AgeGate onAccept={acceptAge} />;
+  }
+
+  return (
+    <div className="app-shell">
+      <ShellSidebar
+        view={view}
+        setView={setView}
+        auth={auth}
+        toy={toy}
+        selectedCompanion={selectedCompanion}
+      />
+
+      <main className="app-main">
+        {view === "discover" ? (
+          <DiscoverView
+            profile={profile}
+            auth={auth}
+            toy={toy}
+            selectedCompanion={selectedCompanion}
+            onSelectCompanion={selectCompanion}
+            onOpenChat={openChat}
+            onStartScene={startScene}
+            onOpenDevice={() => setView("device")}
+            onOpenPlans={() => setShowPlans(true)}
+          />
+        ) : null}
+
+        {view === "chat" ? (
+          <ChatView
+            companion={selectedCompanion}
+            messages={messages}
+            activeScene={activeScene}
+            toy={toy}
+            auth={auth}
+            loading={conversationLoading}
+            onBack={() => setView("discover")}
+            onExitScene={() => {
+              setActiveScene(null);
+              notify("Scene closed — keep talking naturally");
+            }}
+            onRequireAuth={() => setShowAuth(true)}
+            onSend={sendMessage}
+            onOpenDevice={() => setView("device")}
+            onOpenMemory={() => setShowMemory(true)}
+            sending={sending}
+          />
+        ) : null}
+
+        {view === "scenes" ? (
+          <ScenesView onStartScene={startScene} selectedCompanion={selectedCompanion} />
+        ) : null}
+
+        {view === "device" ? (
+          <DeviceView toy={toy} setToy={setToy} companion={selectedCompanion} notify={notify} />
+        ) : null}
+
+        {view === "profile" ? (
+          <ProfileView
+            profile={profile}
+            auth={auth}
+            toy={toy}
+            companion={selectedCompanion}
+            onOpenPlans={() => setShowPlans(true)}
+            onOpenMemory={() => setShowMemory(true)}
+            onSignIn={() => setShowAuth(true)}
+            onLogout={handleLogout}
+            aiMode={aiMode}
+          />
+        ) : null}
+      </main>
+
+      <MobileNav view={view} setView={setView} />
+
+      {showMemory ? (
+        <MemoryModal
+          companion={selectedCompanion}
+          memories={displayedMemories}
+          onClose={() => setShowMemory(false)}
+        />
+      ) : null}
+
+      {showAuth ? (
+        <AuthModal
+          required={auth.requiresLogin}
+          googleEnabled={auth.googleEnabled}
+          onClose={() => setShowAuth(false)}
+          onSuccess={handleAuthSuccess}
+        />
+      ) : null}
+
+      {showPlans ? <PlansModal onClose={() => setShowPlans(false)} onChoose={choosePlan} /> : null}
+
+      {toast ? <Toast message={toast} /> : null}
+    </div>
+  );
+}

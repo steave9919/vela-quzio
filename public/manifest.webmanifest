@@ -1,0 +1,17 @@
+{
+  "name": "VELA Companion",
+  "short_name": "VELA",
+  "description": "An AI companion experience for connected intimacy.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a090d",
+  "theme_color": "#0a090d",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

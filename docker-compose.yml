@@ -1,0 +1,17 @@
+services:
+  vela:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 8787
+    ports:
+      - "8787:8787"
+    volumes:
+      - vela-data:/app/data
+
+volumes:
+  vela-data:
