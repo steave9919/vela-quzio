@@ -33,6 +33,25 @@ const request = async <T>(url: string, options?: RequestInit): Promise<T> => {
 
 export const getAuthState = () => request<AuthState>("/api/auth/me");
 
+export const getCustomCompanions = () => request<Companion[]>("/api/custom-companions");
+
+export const createCustomCompanion = (input: {
+  name: string;
+  age: number;
+  role: string;
+  bio: string;
+  traits: string[];
+  voice: string;
+  opening: string;
+  customPrompt: string;
+  image: string;
+  accent: string;
+}) =>
+  request<Companion>("/api/custom-companions", {
+    method: "POST",
+    body: JSON.stringify(input)
+  });
+
 export const ensureConversation = (companionId: string, opening: string) =>
   request<ConversationPayload>(`/api/conversations/${encodeURIComponent(companionId)}/ensure`, {
     method: "POST",

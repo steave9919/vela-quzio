@@ -34,7 +34,9 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { companions, patternLabels, scenes, suggestions } from "./lib/data";
 import {
+  createCustomCompanion,
   ensureConversation,
+  getCustomCompanions,
   login,
   logout,
   sendConversationMessage,
@@ -268,20 +270,24 @@ function DiscoverView({
   profile,
   auth,
   toy,
+  allCompanions,
   selectedCompanion,
   onSelectCompanion,
   onOpenChat,
   onStartScene,
+  onCreateCompanion,
   onOpenDevice,
   onOpenPlans
 }: {
   profile: ProfileState;
   auth: AuthState;
   toy: ToyState;
+  allCompanions: Companion[];
   selectedCompanion: Companion;
   onSelectCompanion: (id: string) => void;
   onOpenChat: () => void;
   onStartScene: (scene: Scene) => void;
+  onCreateCompanion: () => void;
   onOpenDevice: () => void;
   onOpenPlans: () => void;
 }) {
@@ -362,7 +368,7 @@ function DiscoverView({
           </div>
         </div>
         <div className="companion-row">
-          {companions.map((companion) => (
+          {allCompanions.map((companion) => (
             <button
               className={`companion-chip ${selectedCompanion.id === companion.id ? "selected" : ""}`}
               key={companion.id}
@@ -375,7 +381,7 @@ function DiscoverView({
               </span>
             </button>
           ))}
-          <button className="companion-chip companion-new">
+          <button className="companion-chip companion-new" onClick={onCreateCompanion}>
             <span className="new-avatar">
               <Plus size={19} />
             </span>
@@ -1111,6 +1117,210 @@ function MemoryModal({
   );
 }
 
+function CharacterCreator({
+  onClose,
+  onCreated
+}: {
+  onClose: () => void;
+  onCreated: (companion: Companion) => Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [age, setAge] = useState("27");
+  const [role, setRole] = useState("");
+  const [bio, setBio] = useState("");
+  const [traits, setTraits] = useState("Observant, Playful, Direct");
+  const [voice, setVoice] = useState("Warm, intimate and unhurried");
+  const [opening, setOpening] = useState("I was hoping you'd come back. Tell me what kind of night you want.");
+  const [customPrompt, setCustomPrompt] = useState("");
+  const [portrait, setPortrait] = useState({
+    image: "/images/aya.jpg",
+    accent: "rose" as Companion["accent"],
+    label: "Aya"
+  });
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const portraits = [
+    { image: "/images/aya.jpg", accent: "rose" as const, label: "Aya" },
+    { image: "/images/soren.jpg", accent: "amber" as const, label: "Soren" },
+    { image: "/images/mira-v2.jpg", accent: "violet" as const, label: "Mira" }
+  ];
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError("");
+    setSaving(true);
+    try {
+      const traitList = traits
+        .split(",")
+        .map((trait) => trait.trim())
+        .filter(Boolean)
+        .slice(0, 5);
+      const companion = await createCustomCompanion({
+        name,
+        age: Number(age),
+        role,
+        bio,
+        traits: traitList,
+        voice,
+        opening,
+        customPrompt,
+        image: portrait.image,
+        accent: portrait.accent
+      });
+      await onCreated(companion);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not create this character.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop creator-backdrop">
+      <div className="modal creator-modal">
+        <button className="modal-close" onClick={onClose}>
+          <X size={19} />
+        </button>
+        <div className="creator-layout">
+          <aside className={`creator-preview accent-${portrait.accent}`}>
+            <img src={portrait.image} alt="" />
+            <div className="creator-preview-shade" />
+            <div className="creator-preview-copy">
+              <p className="eyebrow">Your character</p>
+              <h2>{name || "Untitled"}</h2>
+              <p>{role || "Choose who they are."}</p>
+              <div className="creator-preview-traits">
+                {traits
+                  .split(",")
+                  .map((trait) => trait.trim())
+                  .filter(Boolean)
+                  .slice(0, 3)
+                  .map((trait) => (
+                    <span key={trait}>{trait}</span>
+                  ))}
+              </div>
+            </div>
+          </aside>
+
+          <form className="creator-form" onSubmit={submit}>
+            <div>
+              <p className="eyebrow">Create your own</p>
+              <h2>Who do you want to meet?</h2>
+              <p className="modal-subtitle">
+                Build a fictional adult character with a distinct voice, history and way of moving through the room.
+              </p>
+            </div>
+
+            <div className="creator-portrait-row">
+              {portraits.map((item) => (
+                <button
+                  type="button"
+                  className={`creator-portrait ${portrait.image === item.image ? "selected" : ""}`}
+                  key={item.image}
+                  onClick={() => setPortrait(item)}
+                >
+                  <img src={item.image} alt={item.label} />
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="creator-field-grid">
+              <label>
+                <span>Name</span>
+                <input
+                  required
+                  maxLength={40}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="e.g. Nova"
+                />
+              </label>
+              <label>
+                <span>Age</span>
+                <input
+                  required
+                  type="number"
+                  min="18"
+                  max="99"
+                  value={age}
+                  onChange={(event) => setAge(event.target.value)}
+                />
+              </label>
+            </div>
+
+            <label>
+              <span>Role / occupation</span>
+              <input
+                required
+                maxLength={60}
+                value={role}
+                onChange={(event) => setRole(event.target.value)}
+                placeholder="e.g. Night-shift radio host"
+              />
+            </label>
+
+            <label>
+              <span>Personality traits · comma separated</span>
+              <input value={traits} onChange={(event) => setTraits(event.target.value)} />
+            </label>
+
+            <label>
+              <span>Voice and speaking style</span>
+              <input value={voice} onChange={(event) => setVoice(event.target.value)} />
+            </label>
+
+            <label>
+              <span>Opening line</span>
+              <textarea
+                required
+                rows={3}
+                maxLength={1200}
+                value={opening}
+                onChange={(event) => setOpening(event.target.value)}
+              />
+            </label>
+
+            <label>
+              <span>Background</span>
+              <textarea
+                rows={3}
+                maxLength={700}
+                value={bio}
+                onChange={(event) => setBio(event.target.value)}
+                placeholder="What shaped them? What do they notice about you?"
+              />
+            </label>
+
+            <label>
+              <span>Extra character instructions</span>
+              <textarea
+                rows={2}
+                maxLength={1200}
+                value={customPrompt}
+                onChange={(event) => setCustomPrompt(event.target.value)}
+                placeholder="Optional: boundaries, relationship style, topics they love..."
+              />
+            </label>
+
+            {error ? <div className="auth-error">{error}</div> : null}
+
+            <div className="creator-footer">
+              <span>
+                <ShieldCheck size={13} /> Adult fictional character · private to your account or guest session
+              </span>
+              <button className="button button-primary" type="submit" disabled={saving}>
+                <Sparkles size={16} /> {saving ? "Creating…" : "Create character"}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AuthModal({
   required,
   googleEnabled,
@@ -1287,16 +1497,19 @@ export default function App() {
   const [showMemory, setShowMemory] = useState(false);
   const [showPlans, setShowPlans] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
+  const [showCreator, setShowCreator] = useState(false);
   const [toast, setToast] = useState("");
   const [aiMode, setAiMode] = useState<"checking" | "demo" | "model">("checking");
   const [auth, setAuth] = useState<AuthState>(emptyAuth);
   const [messages, setMessages] = useState<Message[]>([]);
   const [memories, setMemories] = useState<string[]>([]);
   const [activeScene, setActiveScene] = useState<Scene | null>(null);
+  const [customCompanions, setCustomCompanions] = useState<Companion[]>([]);
 
+  const allCompanions = useMemo(() => [...companions, ...customCompanions], [customCompanions]);
   const selectedCompanion = useMemo(
-    () => companions.find((companion) => companion.id === selectedCompanionId) ?? companions[0],
-    [selectedCompanionId]
+    () => allCompanions.find((companion) => companion.id === selectedCompanionId) ?? companions[0],
+    [allCompanions, selectedCompanionId]
   );
   const displayedMemories = memories.length ? memories : selectedCompanion.memories;
 
@@ -1318,7 +1531,7 @@ export default function App() {
   };
 
   const loadConversation = async (companionId: string) => {
-    const companion = companions.find((item) => item.id === companionId) ?? companions[0];
+    const companion = allCompanions.find((item) => item.id === companionId) ?? companions[0];
     setConversationLoading(true);
     try {
       const payload = await ensureConversation(companionId, companion.opening.join("\n\n"));
@@ -1341,7 +1554,7 @@ export default function App() {
     if (!profile.ageVerified) return;
     let cancelled = false;
     setConversationLoading(true);
-    const companion = companions.find((item) => item.id === selectedCompanionId) ?? companions[0];
+    const companion = allCompanions.find((item) => item.id === selectedCompanionId) ?? companions[0];
     ensureConversation(companion.id, companion.opening.join("\n\n"))
       .then((payload) => {
         if (!cancelled) applyConversation(payload);
@@ -1355,7 +1568,14 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [profile.ageVerified, selectedCompanionId]);
+  }, [profile.ageVerified, selectedCompanionId, allCompanions]);
+
+  useEffect(() => {
+    if (!profile.ageVerified) return;
+    getCustomCompanions()
+      .then((items) => setCustomCompanions(items))
+      .catch(() => undefined);
+  }, [profile.ageVerified]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -1377,7 +1597,7 @@ export default function App() {
   const selectCompanion = (id: string) => {
     setSelectedCompanionId(id);
     setActiveScene(null);
-    notify(`${companions.find((companion) => companion.id === id)?.name ?? "Companion"} is close`);
+    notify(`${allCompanions.find((companion) => companion.id === id)?.name ?? "Companion"} is close`);
   };
 
   const openChat = () => {
@@ -1459,6 +1679,8 @@ export default function App() {
   const handleAuthSuccess = async () => {
     setShowAuth(false);
     notify("Signed in — your guest conversation was moved to your account");
+    const items = await getCustomCompanions();
+    setCustomCompanions(items);
     await loadConversation(selectedCompanionId);
     setView("chat");
   };
@@ -1466,6 +1688,8 @@ export default function App() {
   const handleLogout = async () => {
     try {
       await logout();
+      const items = await getCustomCompanions();
+      setCustomCompanions(items);
       await loadConversation(selectedCompanionId);
       setShowAuth(false);
       notify("Signed out");
@@ -1477,6 +1701,16 @@ export default function App() {
   const choosePlan = () => {
     setShowPlans(false);
     notify("Plus activated for this prototype");
+  };
+
+  const handleCharacterCreated = async (companion: Companion) => {
+    setCustomCompanions((current) => [...current, companion]);
+    setSelectedCompanionId(companion.id);
+    setShowCreator(false);
+    setView("chat");
+    notify(`${companion.name} is ready`);
+    const payload = await ensureConversation(companion.id, companion.opening.join("\n\n"));
+    applyConversation(payload);
   };
 
   if (!profile.ageVerified) {
@@ -1499,10 +1733,12 @@ export default function App() {
             profile={profile}
             auth={auth}
             toy={toy}
+            allCompanions={allCompanions}
             selectedCompanion={selectedCompanion}
             onSelectCompanion={selectCompanion}
             onOpenChat={openChat}
             onStartScene={startScene}
+            onCreateCompanion={() => setShowCreator(true)}
             onOpenDevice={() => setView("device")}
             onOpenPlans={() => setShowPlans(true)}
           />
@@ -1569,6 +1805,10 @@ export default function App() {
           onClose={() => setShowAuth(false)}
           onSuccess={handleAuthSuccess}
         />
+      ) : null}
+
+      {showCreator ? (
+        <CharacterCreator onClose={() => setShowCreator(false)} onCreated={handleCharacterCreated} />
       ) : null}
 
       {showPlans ? <PlansModal onClose={() => setShowPlans(false)} onChoose={choosePlan} /> : null}

@@ -16,6 +16,7 @@ export type Companion = {
   opening: string[];
   prompt: string;
   memories: string[];
+  isCustom?: boolean;
 };
 
 export type Scene = {

@@ -72,6 +72,30 @@ const schema = `
   );
 
   CREATE INDEX IF NOT EXISTS idx_memories_conversation ON memories(conversation_id, created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS custom_companions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+    guest_id TEXT REFERENCES guests(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    age INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    location TEXT NOT NULL,
+    image TEXT NOT NULL,
+    accent TEXT NOT NULL,
+    status TEXT NOT NULL,
+    tagline TEXT NOT NULL,
+    bio TEXT NOT NULL,
+    traits_json TEXT NOT NULL,
+    voice TEXT NOT NULL,
+    opening_json TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    created_at BIGINT NOT NULL,
+    CHECK ((user_id IS NOT NULL AND guest_id IS NULL) OR (user_id IS NULL AND guest_id IS NOT NULL))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_custom_companions_user ON custom_companions(user_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_custom_companions_guest ON custom_companions(guest_id, created_at);
 `;
 
 await initDatabase(
@@ -368,6 +392,10 @@ const claimGuestData = async (guestId, userId) => {
       ]);
     }
   }
+  await run("UPDATE custom_companions SET user_id = ?, guest_id = NULL WHERE guest_id = ?", [
+    userId,
+    guestId
+  ]);
 };
 
 const normalizeDirective = (directive) => {
@@ -522,6 +550,107 @@ app.get("/api/auth/google/callback", async (request, response) => {
     console.error("Google OAuth error:", error);
     return response.redirect(`${baseUrl}/?auth=google-error`);
   }
+});
+
+const customCompanionPayload = (row) => ({
+  id: row.id,
+  name: row.name,
+  age: Number(row.age),
+  role: row.role,
+  location: row.location,
+  image: row.image,
+  accent: row.accent,
+  status: row.status,
+  tagline: row.tagline,
+  bio: row.bio,
+  traits: JSON.parse(row.traits_json),
+  voice: row.voice,
+  opening: JSON.parse(row.opening_json),
+  memories: [],
+  prompt: row.prompt,
+  isCustom: true
+});
+
+app.get("/api/custom-companions", async (request, response) => {
+  const identity = await getIdentity(request, response, true);
+  const owner = ownerWhere(identity);
+  const rows = await all(
+    `SELECT * FROM custom_companions WHERE ${owner.column} = ? ORDER BY created_at ASC`,
+    [owner.value]
+  );
+  response.json(rows.map(customCompanionPayload));
+});
+
+app.post("/api/custom-companions", async (request, response) => {
+  const identity = await getIdentity(request, response, true);
+  const name = String(request.body?.name || "").trim().slice(0, 40);
+  const age = Number(request.body?.age);
+  const role = String(request.body?.role || "").trim().slice(0, 60);
+  const bio = String(request.body?.bio || "").trim().slice(0, 700);
+  const voice = String(request.body?.voice || "").trim().slice(0, 120);
+  const opening = String(request.body?.opening || "").trim().slice(0, 1200);
+  const customPrompt = String(request.body?.customPrompt || "").trim().slice(0, 1200);
+  const image = String(request.body?.image || "/images/aya.jpg");
+  const accent = String(request.body?.accent || "rose");
+  const traits = Array.isArray(request.body?.traits)
+    ? request.body.traits
+        .map((trait) => String(trait).trim().slice(0, 30))
+        .filter(Boolean)
+        .slice(0, 5)
+    : [];
+  const allowedImages = ["/images/aya.jpg", "/images/soren.jpg", "/images/mira-v2.jpg"];
+  const allowedAccents = ["rose", "violet", "amber"];
+
+  if (!name) return response.status(400).json({ error: "Give your character a name." });
+  if (!Number.isInteger(age) || age < 18 || age > 99) {
+    return response.status(400).json({ error: "Age must be between 18 and 99." });
+  }
+  if (!role) return response.status(400).json({ error: "Add a role or occupation." });
+  if (traits.length === 0) return response.status(400).json({ error: "Add at least one personality trait." });
+  if (!opening) return response.status(400).json({ error: "Write an opening line." });
+  if (!allowedImages.includes(image)) return response.status(400).json({ error: "Invalid portrait." });
+  if (!allowedAccents.includes(accent)) return response.status(400).json({ error: "Invalid accent." });
+
+  const prompt = [
+    `You are ${name}, an original fictional adult AI companion inside VELA.`,
+    `Age: ${age}. Role: ${role}.`,
+    bio ? `Background: ${bio}` : "",
+    `Personality traits: ${traits.join(", ")}.`,
+    voice ? `Voice: ${voice}.` : "",
+    "Stay in character, respond directly to the user's latest message, and never force the scene or narrate the user's choices.",
+    "The tone should be emotionally intelligent, sensual and suggestive, never graphic or explicit.",
+    customPrompt ? `Additional character guidance: ${customPrompt}` : ""
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const id = makeId("cmp");
+  const owner = ownerWhere(identity);
+  await run(
+    `INSERT INTO custom_companions
+      (id, ${owner.column}, name, age, role, location, image, accent, status, tagline, bio, traits_json, voice, opening_json, prompt, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      owner.value,
+      name,
+      age,
+      role,
+      "Private room",
+      image,
+      accent,
+      "Your character, waiting for you",
+      bio || `${name} is a character shaped by your own choices.`,
+      bio,
+      JSON.stringify(traits),
+      voice || "Natural, intimate and attentive",
+      JSON.stringify([opening]),
+      prompt,
+      now()
+    ]
+  );
+  const row = await get("SELECT * FROM custom_companions WHERE id = ?", [id]);
+  response.status(201).json(customCompanionPayload(row));
 });
 
 app.post("/api/conversations/:companionId/ensure", async (request, response) => {
