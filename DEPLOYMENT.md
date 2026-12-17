@@ -1,5 +1,50 @@
 # VELA deployment and domain setup
 
+## Selected free stack
+
+- Public hostname: `vela.quziostore.com`
+- App hosting: **Render Free Web Service** (`vela-quzio.onrender.com` expected)
+- Database: **Turso Cloud Free** (remote libSQL)
+- TLS/custom domain: Render managed certificate
+- DNS: `quziostore.com` currently uses Shopify DNS; add one CNAME for `vela`
+
+Render Free can spin down after 15 minutes without traffic. The first request after idle may take around a minute to wake the service. Turso keeps accounts and conversations durable while Render's filesystem is ephemeral.
+
+The repo includes `render.yaml` for Blueprint deployment.
+
+## Render + Turso setup
+
+1. Create a free Turso database named `vela-prod`.
+2. Copy its libSQL URL and database token.
+3. Push this repository to GitHub.
+4. In Render, create a new Blueprint from the repository.
+5. Render will ask for the `sync: false` values:
+   - `AI_API_KEY`
+   - `TURSO_DATABASE_URL`
+   - `TURSO_AUTH_TOKEN`
+   - optional Google OAuth credentials
+6. After the service is live, open Render's custom domains page and add:
+
+```text
+vela.quziostore.com
+```
+
+Render will show the exact CNAME target, normally:
+
+```text
+vela-quzio.onrender.com
+```
+
+7. In Shopify Admin → Settings → Domains → `quziostore.com` → DNS settings, add:
+
+```text
+Type: CNAME
+Name: vela
+Value: <the exact target shown by Render>
+```
+
+Do not replace the existing apex A record or the `www` CNAME used by the Shopify store.
+
 ## Architecture
 
 - Express serves the built React app and the account/chat API.
