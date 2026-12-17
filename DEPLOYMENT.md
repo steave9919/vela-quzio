@@ -4,24 +4,24 @@
 
 - Public hostname: `vela.quziostore.com`
 - App hosting: **Render Free Web Service** (`vela-quzio.onrender.com` expected)
-- Database: **Turso Cloud Free** (remote libSQL)
+- Database: **Neon Free Postgres**
 - TLS/custom domain: Render managed certificate
 - DNS: `quziostore.com` currently uses Shopify DNS; add one CNAME for `vela`
 
-Render Free can spin down after 15 minutes without traffic. The first request after idle may take around a minute to wake the service. Turso keeps accounts and conversations durable while Render's filesystem is ephemeral.
+Render Free can spin down after 15 minutes without traffic. The first request after idle may take around a minute to wake the service. Neon keeps accounts and conversations durable while Render's filesystem is ephemeral.
 
 The repo includes `render.yaml` for Blueprint deployment.
 
-## Render + Turso setup
+## Render + Neon setup
 
-1. Create a free Turso database named `vela-prod`.
-2. Copy its libSQL URL and database token.
+1. Create a free Neon project named `vela-quzio` in Singapore.
+2. Claim the temporary project to your Neon account so it does not expire.
+3. Copy the pooled `DATABASE_URL`.
 3. Push this repository to GitHub.
 4. In Render, create a new Blueprint from the repository.
 5. Render will ask for the `sync: false` values:
    - `AI_API_KEY`
-   - `TURSO_DATABASE_URL`
-   - `TURSO_AUTH_TOKEN`
+   - `DATABASE_URL`
    - optional Google OAuth credentials
 6. After the service is live, open Render's custom domains page and add:
 

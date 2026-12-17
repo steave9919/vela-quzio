@@ -2,15 +2,24 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createClient } from "@libsql/client";
+import pg from "pg";
 
+const postgresUrl = process.env.DATABASE_URL;
 const remoteUrl = process.env.TURSO_DATABASE_URL;
 const remoteToken = process.env.TURSO_AUTH_TOKEN;
-const useTurso = Boolean(remoteUrl);
+const usePostgres = Boolean(postgresUrl);
+const useTurso = !usePostgres && Boolean(remoteUrl);
 
 let sqlite;
 let turso;
+let postgres;
 
-if (useTurso) {
+if (usePostgres) {
+  postgres = new pg.Pool({
+    connectionString: postgresUrl,
+    ssl: postgresUrl.includes("sslmode=require") ? { rejectUnauthorized: false } : undefined
+  });
+} else if (useTurso) {
   turso = createClient({
     url: remoteUrl,
     authToken: remoteToken
@@ -29,9 +38,18 @@ const normalizeResult = (result) => {
   };
 };
 
-export const databaseMode = useTurso ? "turso" : "sqlite";
+export const databaseMode = usePostgres ? "postgres" : useTurso ? "turso" : "sqlite";
+
+const pgSql = (sql) => {
+  let index = 0;
+  return sql.replace(/\?/g, () => `$${++index}`);
+};
 
 export const all = async (sql, params = []) => {
+  if (postgres) {
+    const result = await postgres.query(pgSql(sql), params);
+    return result.rows;
+  }
   if (sqlite) return sqlite.prepare(sql).all(...params);
   const result = await turso.execute({ sql, args: params });
   return normalizeResult(result).rows;
@@ -43,6 +61,10 @@ export const get = async (sql, params = []) => {
 };
 
 export const run = async (sql, params = []) => {
+  if (postgres) {
+    const result = await postgres.query(pgSql(sql), params);
+    return { rowsAffected: Number(result.rowCount || 0) };
+  }
   if (sqlite) {
     const result = sqlite.prepare(sql).run(...params);
     return { rowsAffected: Number(result.changes || 0) };
@@ -52,6 +74,10 @@ export const run = async (sql, params = []) => {
 };
 
 export const initDatabase = async (schemaStatements) => {
+  if (postgres) {
+    for (const statement of schemaStatements) await postgres.query(statement);
+    return;
+  }
   if (sqlite) {
     sqlite.exec("PRAGMA journal_mode = WAL;");
     sqlite.exec("PRAGMA foreign_keys = ON;");
