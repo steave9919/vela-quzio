@@ -1,5 +1,14 @@
 # VELA deployment and domain setup
 
+## Live deployment
+
+- Public site: `https://vela.quziostore.com`
+- Render service: `vela-quzio-coup`
+- Render URL: `https://vela-quzio-coup.onrender.com`
+- Neon project: `vela-quzio` (`proud-union-72798961`, Singapore)
+- DNS: Hostinger CNAME `vela` → `vela-quzio-coup.onrender.com`
+- Render custom-domain verification: `verified`
+
 ## Selected free stack
 
 - Public hostname: `vela.quziostore.com`
