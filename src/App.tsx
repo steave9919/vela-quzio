@@ -27,6 +27,7 @@ import {
   UserRound,
   Users,
   Volume2,
+  VolumeX,
   Waves,
   X,
   Zap
@@ -53,6 +54,13 @@ import type {
   ToyDirective,
   ToyState
 } from "./lib/types";
+import {
+  createSpeechRecognizer,
+  speakCompanionText,
+  speechRecognitionSupported,
+  speechSynthesisSupported,
+  stopSpeaking
+} from "./lib/speech";
 
 type View = "discover" | "chat" | "scenes" | "device" | "profile";
 
@@ -425,7 +433,15 @@ function DiscoverView({
   );
 }
 
-function MessageBubble({ message, companion }: { message: Message; companion: Companion }) {
+function MessageBubble({
+  message,
+  companion,
+  onSpeak
+}: {
+  message: Message;
+  companion: Companion;
+  onSpeak: (message: Message) => void;
+}) {
   if (message.role === "system") {
     return (
       <div className="scene-divider">
@@ -447,6 +463,12 @@ function MessageBubble({ message, companion }: { message: Message; companion: Co
         </div>
         <div className="message-meta">
           <span>{formatTime(message.createdAt)}</span>
+          {!isUser ? (
+            <button className="message-speak" onClick={() => onSpeak(message)} aria-label="Play voice">
+              <Volume2 size={11} />
+              Play voice
+            </button>
+          ) : null}
           {message.directive && message.directive.pattern !== "stop" ? (
             <span className="toy-message-pill">
               <Waves size={11} /> {message.directive.intensity}% · {patternLabels[message.directive.pattern]}
@@ -484,6 +506,7 @@ function ChatView({
   onSend,
   onOpenDevice,
   onOpenMemory,
+  onNotify,
   sending
 }: {
   companion: Companion;
@@ -498,20 +521,90 @@ function ChatView({
   onSend: (text: string) => Promise<void>;
   onOpenDevice: () => void;
   onOpenMemory: () => void;
+  onNotify: (message: string) => void;
   sending: boolean;
 }) {
   const [draft, setDraft] = useState("");
+  const [voiceOn, setVoiceOn] = useState(() => window.localStorage.getItem("vela-voice-on") === "true");
+  const [listening, setListening] = useState(false);
+  const [interim, setInterim] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
+  const recognitionRef = useRef<ReturnType<typeof createSpeechRecognizer>>(null);
+  const lastSpokenId = useRef<string>("");
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages.length, sending]);
+
+  useEffect(() => {
+    window.localStorage.setItem("vela-voice-on", String(voiceOn));
+    if (!voiceOn) stopSpeaking();
+  }, [voiceOn]);
+
+  useEffect(() => {
+    const lastCompanionMessage = [...messages].reverse().find((message) => message.role === "companion");
+    if (voiceOn && lastCompanionMessage && lastCompanionMessage.id !== lastSpokenId.current) {
+      lastSpokenId.current = lastCompanionMessage.id;
+      speakCompanionText(lastCompanionMessage.text, companion);
+    }
+  }, [messages, voiceOn, companion]);
+
+  useEffect(
+    () => () => {
+      stopSpeaking();
+      recognitionRef.current?.abort();
+    },
+    []
+  );
 
   const submit = async (text: string) => {
     const clean = text.trim();
     if (!clean || sending) return;
     setDraft("");
     await onSend(clean);
+  };
+
+  const speakMessage = (message: Message) => {
+    speakCompanionText(message.text, companion);
+  };
+
+  const startListening = () => {
+    if (!speechRecognitionSupported()) {
+      onNotify("Voice input is not supported in this browser. Try Edge or Chrome.");
+      return;
+    }
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    stopSpeaking();
+    const recognizer = createSpeechRecognizer(
+      (text) => {
+        setInterim("");
+        setListening(false);
+        void submit(text);
+      },
+      (text) => setInterim(text),
+      () => setListening(false),
+      (message) => {
+        setListening(false);
+        onNotify(message);
+      }
+    );
+    if (!recognizer) {
+      onNotify("Voice input is not available in this browser.");
+      return;
+    }
+    recognitionRef.current = recognizer;
+    setInterim("");
+    setListening(true);
+    try {
+      recognizer.start();
+    } catch {
+      setListening(false);
+      onNotify("Could not start the microphone.");
+    }
   };
 
   return (
@@ -530,6 +623,14 @@ function ChatView({
           </div>
         </div>
         <div className="chat-header-actions">
+          <button
+            className={`icon-button ${voiceOn ? "voice-active" : ""}`}
+            onClick={() => setVoiceOn((current) => !current)}
+            aria-label={voiceOn ? "Turn voice off" : "Turn voice on"}
+            disabled={!speechSynthesisSupported()}
+          >
+            {voiceOn ? <Volume2 size={19} /> : <VolumeX size={19} />}
+          </button>
           <button className="icon-button" onClick={onOpenMemory} aria-label="Memory">
             <Eye size={19} />
           </button>
@@ -561,7 +662,7 @@ function ChatView({
         </div>
 
         {messages.map((message) => (
-          <MessageBubble key={message.id} message={message} companion={companion} />
+          <MessageBubble key={message.id} message={message} companion={companion} onSpeak={speakMessage} />
         ))}
         {loading && messages.length === 0 ? (
           <div className="chat-loading">Opening the private room…</div>
@@ -618,6 +719,18 @@ function ChatView({
               </div>
             ) : null}
 
+            {listening || interim ? (
+              <div className="voice-listening-bar">
+                <span className="voice-wave">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                <span>{interim || `Listening… speak to ${companion.name}`}</span>
+                <button onClick={() => recognitionRef.current?.stop()}>Cancel</button>
+              </div>
+            ) : null}
+
             <div className="composer">
               <button className="composer-plus" aria-label="Add">
                 <Plus size={20} />
@@ -639,7 +752,11 @@ function ChatView({
                   <Send size={18} />
                 </button>
               ) : (
-                <button className="send-button ghost" aria-label="Voice">
+                <button
+                  className={`send-button ghost ${listening ? "listening" : ""}`}
+                  aria-label="Voice"
+                  onClick={startListening}
+                >
                   <Mic size={19} />
                 </button>
               )}
@@ -1901,6 +2018,7 @@ export default function App() {
             onSend={sendMessage}
             onOpenDevice={() => setView("device")}
             onOpenMemory={() => setShowMemory(true)}
+            onNotify={notify}
             sending={sending}
           />
         ) : null}
