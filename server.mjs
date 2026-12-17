@@ -11,7 +11,8 @@ const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || "127.0.0.1";
 const baseUrl = (process.env.BASE_URL || `http://${host}:${port}`).replace(/\/$/, "");
 const aiConfigured = Boolean(process.env.AI_API_KEY);
-const guestMessageLimit = Number(process.env.GUEST_MESSAGE_LIMIT || 3);
+const guestMessageLimit = Math.max(0, Number(process.env.GUEST_MESSAGE_LIMIT ?? 3));
+const guestLimitEnabled = guestMessageLimit > 0;
 const sessionDays = 30;
 const guestDays = 365;
 
@@ -250,8 +251,9 @@ const authPayload = async (request, response, identity) => {
     isGuest: identity.type === "guest",
     guestMessageLimit,
     guestMessageCount,
-    remainingGuestMessages: Math.max(0, guestMessageLimit - guestMessageCount),
-    requiresLogin: identity.type !== "user" && guestMessageCount >= guestMessageLimit,
+    remainingGuestMessages: guestLimitEnabled ? Math.max(0, guestMessageLimit - guestMessageCount) : 0,
+    guestUnlimited: !guestLimitEnabled,
+    requiresLogin: identity.type !== "user" && guestLimitEnabled && guestMessageCount >= guestMessageLimit,
     googleEnabled: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)
   };
 };
@@ -578,7 +580,7 @@ app.post("/api/conversations/:companionId/messages", async (request, response) =
   if (!conversation) return response.status(404).json({ error: "Conversation not found." });
 
   const guestCount = identity.type === "guest" ? await countGuestUserMessages(identity.guestId) : 0;
-  if (identity.type !== "user" && guestCount >= guestMessageLimit) {
+  if (identity.type !== "user" && guestLimitEnabled && guestCount >= guestMessageLimit) {
     return response.status(401).json({
       code: "AUTH_REQUIRED",
       error: `Sign in to continue after ${guestMessageLimit} messages.`,

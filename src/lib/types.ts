@@ -82,6 +82,7 @@ export type AuthState = {
   guestMessageLimit: number;
   guestMessageCount: number;
   remainingGuestMessages: number;
+  guestUnlimited: boolean;
   requiresLogin: boolean;
   googleEnabled: boolean;
 };

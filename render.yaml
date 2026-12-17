@@ -20,7 +20,7 @@ services:
       - key: COOKIE_SECURE
         value: "true"
       - key: GUEST_MESSAGE_LIMIT
-        value: "3"
+        value: "0"
       - key: AI_API_KEY
         sync: false
       - key: AI_BASE_URL

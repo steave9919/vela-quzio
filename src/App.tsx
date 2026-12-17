@@ -79,6 +79,7 @@ const emptyAuth: AuthState = {
   guestMessageLimit: 3,
   guestMessageCount: 0,
   remainingGuestMessages: 3,
+  guestUnlimited: false,
   requiresLogin: false,
   googleEnabled: false
 };
@@ -240,7 +241,9 @@ function ShellSidebar({
               ? toy.connected
                 ? "Toy connected"
                 : "Signed in"
-              : `${auth.remainingGuestMessages} free messages left`}
+              : auth.guestUnlimited
+                ? "Guest · unlimited messages"
+                : `${auth.remainingGuestMessages} free messages left`}
           </span>
         </div>
         <ChevronRight size={17} />
@@ -601,7 +604,7 @@ function ChatView({
               ))}
             </div>
 
-            {!auth.user ? (
+            {!auth.user && !auth.guestUnlimited ? (
               <div className="guest-message-count">
                 <LockKeyhole size={11} />
                 {auth.remainingGuestMessages} free guest message{auth.remainingGuestMessages === 1 ? "" : "s"} left
@@ -959,7 +962,9 @@ function ProfileView({
           <p>
             {auth.user
               ? auth.user.email
-              : `Guest · ${auth.remainingGuestMessages} of ${auth.guestMessageLimit} messages left`}
+              : auth.guestUnlimited
+                ? "Guest · unlimited messages"
+                : `Guest · ${auth.remainingGuestMessages} of ${auth.guestMessageLimit} messages left`}
           </p>
         </div>
         {auth.user ? (
