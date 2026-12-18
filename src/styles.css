@@ -1821,6 +1821,98 @@ h3 {
   background: rgba(255, 255, 255, 0.02);
 }
 
+.hardware-panel {
+  margin-top: 14px;
+  padding: 23px;
+  border: 1px solid var(--line);
+  border-radius: 23px;
+  background: rgba(255, 255, 255, 0.022);
+}
+
+.hardware-intro {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.6;
+  margin: 10px 0 14px;
+}
+
+.hardware-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 11px 12px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(216, 173, 118, 0.18);
+  border-radius: 12px;
+  color: #cbb28f;
+  background: rgba(216, 173, 118, 0.06);
+  font-size: 9px;
+  line-height: 1.55;
+}
+
+.hardware-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.hardware-row {
+  display: grid;
+  grid-template-columns: 150px 1fr auto;
+  align-items: center;
+  gap: 13px;
+  padding: 11px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.hardware-row.connected {
+  border-color: rgba(153, 215, 172, 0.2);
+  background: rgba(119, 172, 132, 0.05);
+}
+
+.hardware-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hardware-brand span {
+  color: var(--muted);
+  font-size: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.hardware-brand strong {
+  font-size: 11px;
+}
+
+.hardware-meta {
+  min-width: 0;
+}
+
+.hardware-meta span {
+  display: block;
+  color: #b8abb5;
+  font-size: 9px;
+}
+
+.hardware-meta small {
+  display: block;
+  color: #6e6670;
+  font-size: 8px;
+  line-height: 1.45;
+  margin-top: 3px;
+}
+
+.hardware-row .button {
+  min-height: 34px;
+  padding: 0 13px;
+  font-size: 9px;
+}
+
 .connect-card-icon {
   width: 42px;
   height: 42px;
@@ -3131,6 +3223,24 @@ h3 {
 
   .profile-grid {
     grid-template-columns: 1fr 1fr;
+  }
+
+  .hardware-row {
+    grid-template-columns: 1fr auto;
+  }
+
+  .hardware-brand {
+    min-width: 0;
+  }
+
+  .hardware-meta {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .hardware-row .button {
+    grid-column: 2;
+    grid-row: 1;
   }
 
   .profile-tile.tall {

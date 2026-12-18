@@ -61,6 +61,8 @@ import {
   speechSynthesisSupported,
   stopSpeaking
 } from "./lib/speech";
+import { gattToyProtocols } from "./lib/toyProtocols";
+import { BluetoothToyAdapter, webBluetoothSupported } from "./lib/toyBluetooth";
 
 type View = "discover" | "chat" | "scenes" | "device" | "profile";
 
@@ -885,16 +887,25 @@ function DeviceView({
   toy,
   setToy,
   companion,
-  notify
+  notify,
+  realToy,
+  onConnectProtocol,
+  onDisconnectReal,
+  onSendRealIntensity
 }: {
   toy: ToyState;
   setToy: React.Dispatch<React.SetStateAction<ToyState>>;
   companion: Companion;
   notify: (message: string) => void;
+  realToy: { status: "idle" | "connecting" | "connected" | "error"; name?: string; protocolId?: string; message?: string };
+  onConnectProtocol: (protocolId: string) => Promise<void>;
+  onDisconnectReal: () => Promise<void>;
+  onSendRealIntensity: (value: number) => void;
 }) {
   const [connecting, setConnecting] = useState(false);
 
   const connectDemo = () => {
+    if (realToy.status === "connected") void onDisconnectReal();
     setConnecting(true);
     window.setTimeout(() => {
       setToy((current) => ({
@@ -911,6 +922,7 @@ function DeviceView({
   };
 
   const disconnect = () => {
+    if (realToy.status === "connected") void onDisconnectReal();
     setToy((current) => ({
       ...current,
       connected: false,
@@ -923,6 +935,7 @@ function DeviceView({
 
   const updateIntensity = (value: number) => {
     if (!toy.connected) return;
+    onSendRealIntensity(value);
     setToy((current) => ({
       ...current,
       intensity: clamp(value, 0, current.maxIntensity),
@@ -932,6 +945,7 @@ function DeviceView({
 
   const setPattern = (pattern: ToyDirective["pattern"]) => {
     if (!toy.connected) return;
+    onSendRealIntensity(pattern === "stop" ? 0 : Math.max(12, toy.intensity));
     setToy((current) => ({
       ...current,
       pattern,
@@ -1048,6 +1062,57 @@ function DeviceView({
           </div>
           <span className="consent-chip">{toy.consent ? "Granted" : "Required"}</span>
         </div>
+      </section>
+
+      <section className="hardware-panel">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">Real hardware</p>
+            <h3>Connect a supported toy</h3>
+          </div>
+          <span className={`mini-status ${realToy.status === "connected" ? "good" : ""}`}>
+            {realToy.status === "connected" ? "BLE connected" : "BLE"}
+          </span>
+        </div>
+        <p className="hardware-intro">
+          Commands are sent from the phone directly to the toy. VELA cloud only stores your account and preferences.
+        </p>
+        {!webBluetoothSupported() ? (
+          <div className="hardware-warning">
+            <LockKeyhole size={16} />
+            <span>
+              This browser cannot connect directly to Bluetooth toys. Use Chrome or Edge on Android/desktop. iPhone requires the native VELA app.
+            </span>
+          </div>
+        ) : null}
+        <div className="hardware-list">
+          {gattToyProtocols.map((protocol) => {
+            const isCurrent = realToy.protocolId === protocol.id;
+            const isSupportedProtocol = protocol.intensityCommand(50).length > 0;
+            return (
+              <div className={`hardware-row ${isCurrent ? "connected" : ""}`} key={protocol.id}>
+                <div className="hardware-brand">
+                  <span>{protocol.brand}</span>
+                  <strong>{protocol.model}</strong>
+                </div>
+                <div className="hardware-meta">
+                  <span>{protocol.actuator}</span>
+                  <small>{protocol.note}</small>
+                </div>
+                <button
+                  className={`button ${isCurrent ? "button-ghost" : "button-primary"}`}
+                  disabled={!webBluetoothSupported() || !isSupportedProtocol || realToy.status === "connecting"}
+                  onClick={() => void onConnectProtocol(protocol.id)}
+                >
+                  {isCurrent && realToy.status === "connected" ? "Reconnect" : realToy.status === "connecting" ? "Pairing…" : "Connect"}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        {realToy.status === "error" && realToy.message ? (
+          <div className="auth-error">{realToy.message}</div>
+        ) : null}
       </section>
 
       <section className="device-connect-card">
@@ -1771,6 +1836,13 @@ function Toast({ message }: { message: string }) {
 export default function App() {
   const [profile, setProfile] = useStoredState<ProfileState>("vela-profile-v2", initialProfile);
   const [toy, setToy] = useStoredState<ToyState>("vela-toy-v2", initialToy);
+  const [realToy, setRealToy] = useState<{
+    status: "idle" | "connecting" | "connected" | "error";
+    name?: string;
+    protocolId?: string;
+    message?: string;
+  }>({ status: "idle" });
+  const realToyAdapterRef = useRef<BluetoothToyAdapter | null>(null);
   const [selectedCompanionId, setSelectedCompanionId] = useStoredState<string>("vela-companion-v2", "aya");
   const [view, setView] = useState<View>("discover");
   const [sending, setSending] = useState(false);
@@ -1797,6 +1869,66 @@ export default function App() {
   const notify = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(""), 2200);
+  };
+
+  const connectRealProtocol = async (protocolId: string) => {
+    const protocol = gattToyProtocols.find((item) => item.id === protocolId);
+    if (!protocol) return;
+    setRealToy({ status: "connecting", protocolId });
+    try {
+      realToyAdapterRef.current?.disconnect();
+      const adapter = new BluetoothToyAdapter(protocol);
+      const info = await adapter.connect();
+      realToyAdapterRef.current = adapter;
+      setRealToy({ status: "connected", protocolId, name: info.name });
+      setToy((current) => ({
+        ...current,
+        connected: true,
+        mode: "bridge",
+        name: info.name,
+        intensity: 18,
+        pattern: "wave",
+        consent: true
+      }));
+      await adapter.setIntensity(18);
+      notify(`${info.name} connected`);
+    } catch (error) {
+      setRealToy({
+        status: "error",
+        protocolId,
+        message: error instanceof Error ? error.message : "Could not connect to this toy."
+      });
+    }
+  };
+
+  const disconnectRealToy = async () => {
+    try {
+      await realToyAdapterRef.current?.stop();
+    } catch {
+      // Disconnect still needs to proceed if the final BLE write fails.
+    }
+    realToyAdapterRef.current?.disconnect();
+    realToyAdapterRef.current = null;
+    setRealToy({ status: "idle" });
+    setToy((current) => ({
+      ...current,
+      connected: false,
+      intensity: 0,
+      pattern: "stop",
+      consent: false
+    }));
+    notify("Hardware disconnected");
+  };
+
+  const sendRealIntensity = (intensity: number) => {
+    if (realToy.status !== "connected" || !realToyAdapterRef.current) return;
+    void realToyAdapterRef.current.setIntensity(clamp(intensity, 0, toy.maxIntensity)).catch((error) => {
+      setRealToy({
+        status: "error",
+        protocolId: realToy.protocolId,
+        message: error instanceof Error ? error.message : "Bluetooth command failed."
+      });
+    });
   };
 
   const applyConversation = (payload: {
@@ -1871,6 +2003,14 @@ export default function App() {
     }
   }, []);
 
+  useEffect(
+    () => () => {
+      realToyAdapterRef.current?.stop().catch(() => undefined);
+      realToyAdapterRef.current?.disconnect();
+    },
+    []
+  );
+
   const acceptAge = () => {
     setProfile((current) => ({ ...current, ageVerified: true }));
   };
@@ -1902,6 +2042,7 @@ export default function App() {
   const updateToyFromDirective = (directive?: ToyDirective) => {
     if (!directive || !toy.connected || !toy.aiControl) return;
     const intensity = directive.pattern === "stop" ? 0 : clamp(directive.intensity, 0, toy.maxIntensity);
+    sendRealIntensity(intensity);
     setToy((current) => ({
       ...current,
       intensity,
@@ -2052,7 +2193,16 @@ export default function App() {
         ) : null}
 
         {view === "device" ? (
-          <DeviceView toy={toy} setToy={setToy} companion={selectedCompanion} notify={notify} />
+          <DeviceView
+            toy={toy}
+            setToy={setToy}
+            companion={selectedCompanion}
+            notify={notify}
+            realToy={realToy}
+            onConnectProtocol={connectRealProtocol}
+            onDisconnectReal={disconnectRealToy}
+            onSendRealIntensity={sendRealIntensity}
+          />
         ) : null}
 
         {view === "profile" ? (
