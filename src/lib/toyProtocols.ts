@@ -1,3 +1,13 @@
+import svakomHannesNeoImage from "../assets/products/svakom-hannes-neo.webp?inline";
+import svakomSf414aImage from "../assets/products/svakom-sf414a.webp?inline";
+import joyhubJMirage3Image from "../assets/products/joyhub-j-mirage3.webp?inline";
+import joyhubJMace2Image from "../assets/products/joyhub-j-mace2.webp?inline";
+import cocCocImage from "../assets/products/coc-coc.webp?inline";
+import svakomSl278bImage from "../assets/products/svakom-sl278b.webp?inline";
+import handycumZeroImage from "../assets/products/handycum-zero.webp?inline";
+import loveSpouseSustoryImage from "../assets/products/love-spouse-sustory.webp?inline";
+import tingonXiyuImage from "../assets/products/tingon-xiyu.webp?inline";
+
 export type ToyCommandFrame = Uint8Array;
 
 export type ToyProtocol = {
@@ -29,7 +39,7 @@ export const toyProtocols: ToyProtocol[] = [
     connection: "gatt",
     serviceUuid: "0000ffe0-0000-1000-8000-00805f9b34fb",
     writeUuid: "0000ffe1-0000-1000-8000-00805f9b34fb",
-    image: "/images/products/svakom-hannes-neo.webp",
+    image: svakomHannesNeoImage,
     actuator: "伸缩",
     note: "0–255 连续伸缩；文档中的 MAC 仅作测试样机参考。",
     intensityCommand: (intensity) => {
@@ -45,7 +55,7 @@ export const toyProtocols: ToyProtocol[] = [
     connection: "gatt",
     serviceUuid: "0000ffe0-0000-1000-8000-00805f9b34fb",
     writeUuid: "0000ffe1-0000-1000-8000-00805f9b34fb",
-    image: "/images/products/svakom-sf414a.webp",
+    image: svakomSf414aImage,
     actuator: "震动",
     note: "当前版本控制震动；伸缩保持关闭，后续可单独增加动作控制。",
     intensityCommand: svakomVibration10,
@@ -58,7 +68,7 @@ export const toyProtocols: ToyProtocol[] = [
     connection: "gatt",
     serviceUuid: "0000ffa0-0000-1000-8000-00805f9b34fb",
     writeUuid: "0000ffa1-0000-1000-8000-00805f9b34fb",
-    image: "/images/products/joyhub-j-mirage3.webp",
+    image: joyhubJMirage3Image,
     actuator: "震动",
     note: "震动强度映射到 80–255；吮吸暂不联动。",
     intensityCommand: (intensity) => {
@@ -74,7 +84,7 @@ export const toyProtocols: ToyProtocol[] = [
     connection: "gatt",
     serviceUuid: "0000ffa0-0000-1000-8000-00805f9b34fb",
     writeUuid: "0000ffa1-0000-1000-8000-00805f9b34fb",
-    image: "/images/products/joyhub-j-mace2.webp",
+    image: joyhubJMace2Image,
     actuator: "震动",
     note: "震动强度映射到 50–255；吮吸和加热由后续专用控件控制。",
     intensityCommand: (intensity) => {
@@ -90,7 +100,7 @@ export const toyProtocols: ToyProtocol[] = [
     connection: "gatt",
     serviceUuid: "00006000-0000-1000-8000-00805f9b34fb",
     writeUuid: "0000600a-0000-1000-8000-00805f9b34fb",
-    image: "/images/products/coc-coc.webp",
+    image: cocCocImage,
     actuator: "震动",
     note: "1–100 连续震动档位。",
     intensityCommand: (intensity) => Uint8Array.from([0x01, clamp(Math.round(intensity), 1, 100)]),
@@ -103,7 +113,7 @@ export const toyProtocols: ToyProtocol[] = [
     connection: "gatt",
     serviceUuid: "0000ffe0-0000-1000-8000-00805f9b34fb",
     writeUuid: "0000ffe1-0000-1000-8000-00805f9b34fb",
-    image: "/images/products/svakom-sl278b.webp",
+    image: svakomSl278bImage,
     actuator: "震动",
     note: "当前版本控制双端震动；吮吸控制待硬件联调。",
     intensityCommand: svakomVibration10,
@@ -114,7 +124,7 @@ export const toyProtocols: ToyProtocol[] = [
     brand: "HANDYCUM",
     model: "Zero",
     connection: "advertising",
-    image: "/images/products/handycum-zero.webp",
+    image: handycumZeroImage,
     actuator: "震动 + 旋转",
     note: "通过 BLE 广播控制，网页无法稳定发送；需要原生广播适配。",
     intensityCommand: () => new Uint8Array(),
@@ -125,7 +135,7 @@ export const toyProtocols: ToyProtocol[] = [
     brand: "Love Spouse",
     model: "sustory",
     connection: "advertising",
-    image: "/images/products/love-spouse-sustory.webp",
+    image: loveSpouseSustoryImage,
     actuator: "震动 + 伸缩",
     note: "通过 BLE 广播与编码指令控制，需要原生广播适配。",
     intensityCommand: () => new Uint8Array(),
@@ -138,7 +148,7 @@ export const toyProtocols: ToyProtocol[] = [
     connection: "gatt",
     serviceUuid: "0000ee01-0000-1000-8000-00805f9b34fb",
     writeUuid: "0000ee02-0000-1000-8000-00805f9b34fb",
-    image: "/images/products/tingon-xiyu.webp",
+    image: tingonXiyuImage,
     actuator: "震动",
     note: "档位/速度组合命令尚需样机验证，暂不在网页端开放。",
     intensityCommand: () => new Uint8Array(),
