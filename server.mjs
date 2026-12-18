@@ -413,7 +413,7 @@ const fallbackReply = (companion) =>
 const ttsCache = new Map();
 const maxTtsCacheEntries = 80;
 
-const sichuanFlavor = (text) =>
+const softChinese = (text) =>
   text
     .replace(/为什么/g, "为啥子")
     .replace(/什么/g, "啥子")
@@ -422,24 +422,33 @@ const sichuanFlavor = (text) =>
     .replace(/这里/g, "这儿")
     .replace(/那里/g, "那儿")
     .replace(/吗([？?])/g, "嘛$1")
-    .replace(/呢([？?])/g, "喃$1");
+    .replace(/呢([？?])/g, "喃$1")
+    .replace(/[。！!]/g, "……")
+    .replace(/^/, "嗯……");
 
 app.get("/api/tts", async (request, response) => {
   const text = String(request.query.text || "").trim().slice(0, 1800);
   if (!text) return response.status(400).json({ error: "Text is required." });
 
   const isChinese = /[\u3400-\u9fff]/.test(text);
-  const voice = isChinese ? "zh-CN-XiaoyiNeural" : "en-US-AvaMultilingualNeural";
-  const spokenText = isChinese ? sichuanFlavor(text) : text;
+  const voice = isChinese ? "zh-CN-XiaoxiaoNeural" : "en-US-AvaMultilingualNeural";
+  const spokenText = isChinese ? softChinese(text) : text;
   const enthusiastic = /[!！]/.test(spokenText);
   const hesitant = /(\.\.\.|…)/.test(spokenText);
   const question = /[?？]/.test(spokenText);
+  const intimate = isChinese
+    ? /(靠近|慢慢|听你|想你|乖|亲|抱|想要|夜深|耳边|呼吸|心跳|陪我)/.test(spokenText)
+    : /(close|want|need|feel|touch|slow|listen|breath|heart|stay|mine)/i.test(spokenText);
   const prosody = isChinese
-    ? { rate: enthusiastic ? "+8%" : "+3%", pitch: "+30Hz", volume: "+10%" }
+    ? {
+        rate: intimate ? "-14%" : question ? "-8%" : enthusiastic ? "+1%" : "-8%",
+        pitch: intimate ? "-8Hz" : question ? "+4Hz" : enthusiastic ? "+8Hz" : "-4Hz",
+        volume: "+13%"
+      }
     : {
-        rate: enthusiastic ? "+5%" : hesitant ? "-10%" : question ? "-4%" : "-2%",
-        pitch: enthusiastic ? "+14Hz" : hesitant ? "-4Hz" : question ? "+8Hz" : "+5Hz",
-        volume: "+8%"
+        rate: intimate ? "-14%" : enthusiastic ? "+4%" : hesitant ? "-12%" : question ? "-6%" : "-5%",
+        pitch: intimate ? "-7Hz" : enthusiastic ? "+15Hz" : hesitant ? "-5Hz" : question ? "+9Hz" : "+2Hz",
+        volume: "+12%"
       };
   const cacheKey = crypto
     .createHash("sha256")
