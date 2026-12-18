@@ -1858,13 +1858,22 @@ h3 {
 
 .hardware-row {
   display: grid;
-  grid-template-columns: 150px 1fr auto;
+  grid-template-columns: 54px 130px 1fr auto;
   align-items: center;
   gap: 13px;
   padding: 11px 12px;
   border: 1px solid rgba(255, 255, 255, 0.065);
   border-radius: 13px;
   background: rgba(255, 255, 255, 0.025);
+}
+
+.hardware-image {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+  border-radius: 9px;
+  background: #f5f1ed;
+  padding: 4px;
 }
 
 .hardware-row.connected {
@@ -3226,20 +3235,29 @@ h3 {
   }
 
   .hardware-row {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 50px 1fr auto;
+  }
+
+  .hardware-image {
+    width: 50px;
+    height: 50px;
+    grid-column: 1;
+    grid-row: 1 / 3;
   }
 
   .hardware-brand {
     min-width: 0;
+    grid-column: 2;
+    grid-row: 1;
   }
 
   .hardware-meta {
-    grid-column: 1 / -1;
+    grid-column: 2 / -1;
     grid-row: 2;
   }
 
   .hardware-row .button {
-    grid-column: 2;
+    grid-column: 3;
     grid-row: 1;
   }
 

@@ -61,7 +61,7 @@ import {
   speechSynthesisSupported,
   stopSpeaking
 } from "./lib/speech";
-import { gattToyProtocols } from "./lib/toyProtocols";
+import { gattToyProtocols, toyProtocols } from "./lib/toyProtocols";
 import { BluetoothToyAdapter, webBluetoothSupported } from "./lib/toyBluetooth";
 
 type View = "discover" | "chat" | "scenes" | "device" | "profile";
@@ -1086,11 +1086,13 @@ function DeviceView({
           </div>
         ) : null}
         <div className="hardware-list">
-          {gattToyProtocols.map((protocol) => {
+          {toyProtocols.map((protocol) => {
             const isCurrent = realToy.protocolId === protocol.id;
-            const isSupportedProtocol = protocol.intensityCommand(50).length > 0;
+            const isSupportedProtocol =
+              protocol.connection === "gatt" && protocol.intensityCommand(50).length > 0;
             return (
               <div className={`hardware-row ${isCurrent ? "connected" : ""}`} key={protocol.id}>
+                <img className="hardware-image" src={protocol.image} alt={`${protocol.brand} ${protocol.model}`} />
                 <div className="hardware-brand">
                   <span>{protocol.brand}</span>
                   <strong>{protocol.model}</strong>
@@ -1104,7 +1106,15 @@ function DeviceView({
                   disabled={!webBluetoothSupported() || !isSupportedProtocol || realToy.status === "connecting"}
                   onClick={() => void onConnectProtocol(protocol.id)}
                 >
-                  {isCurrent && realToy.status === "connected" ? "Reconnect" : realToy.status === "connecting" ? "Pairing…" : "Connect"}
+                  {protocol.connection === "advertising"
+                    ? "Native only"
+                    : !isSupportedProtocol
+                      ? "Pending"
+                      : isCurrent && realToy.status === "connected"
+                        ? "Reconnect"
+                        : realToy.status === "connecting"
+                          ? "Pairing…"
+                          : "Connect"}
                 </button>
               </div>
             );

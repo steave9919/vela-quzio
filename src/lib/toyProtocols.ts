@@ -7,6 +7,7 @@ export type ToyProtocol = {
   connection: "gatt" | "advertising";
   serviceUuid?: string;
   writeUuid?: string;
+  image: string;
   actuator: string;
   note: string;
   intensityCommand: (intensity: number) => ToyCommandFrame;
@@ -28,6 +29,7 @@ export const toyProtocols: ToyProtocol[] = [
     connection: "gatt",
     serviceUuid: "0000ffe0-0000-1000-8000-00805f9b34fb",
     writeUuid: "0000ffe1-0000-1000-8000-00805f9b34fb",
+    image: "/images/products/svakom-hannes-neo.jpeg",
     actuator: "伸缩",
     note: "0–255 连续伸缩；文档中的 MAC 仅作测试样机参考。",
     intensityCommand: (intensity) => {
@@ -43,6 +45,7 @@ export const toyProtocols: ToyProtocol[] = [
     connection: "gatt",
     serviceUuid: "0000ffe0-0000-1000-8000-00805f9b34fb",
     writeUuid: "0000ffe1-0000-1000-8000-00805f9b34fb",
+    image: "/images/products/svakom-sf414a.webp",
     actuator: "震动",
     note: "当前版本控制震动；伸缩保持关闭，后续可单独增加动作控制。",
     intensityCommand: svakomVibration10,
@@ -55,6 +58,7 @@ export const toyProtocols: ToyProtocol[] = [
     connection: "gatt",
     serviceUuid: "0000ffa0-0000-1000-8000-00805f9b34fb",
     writeUuid: "0000ffa1-0000-1000-8000-00805f9b34fb",
+    image: "/images/products/joyhub-j-mirage3.png",
     actuator: "震动",
     note: "震动强度映射到 80–255；吮吸暂不联动。",
     intensityCommand: (intensity) => {
@@ -70,6 +74,7 @@ export const toyProtocols: ToyProtocol[] = [
     connection: "gatt",
     serviceUuid: "0000ffa0-0000-1000-8000-00805f9b34fb",
     writeUuid: "0000ffa1-0000-1000-8000-00805f9b34fb",
+    image: "/images/products/joyhub-j-mace2.jpeg",
     actuator: "震动",
     note: "震动强度映射到 50–255；吮吸和加热由后续专用控件控制。",
     intensityCommand: (intensity) => {
@@ -85,6 +90,7 @@ export const toyProtocols: ToyProtocol[] = [
     connection: "gatt",
     serviceUuid: "00006000-0000-1000-8000-00805f9b34fb",
     writeUuid: "0000600a-0000-1000-8000-00805f9b34fb",
+    image: "/images/products/coc-coc.png",
     actuator: "震动",
     note: "1–100 连续震动档位。",
     intensityCommand: (intensity) => Uint8Array.from([0x01, clamp(Math.round(intensity), 1, 100)]),
@@ -97,6 +103,7 @@ export const toyProtocols: ToyProtocol[] = [
     connection: "gatt",
     serviceUuid: "0000ffe0-0000-1000-8000-00805f9b34fb",
     writeUuid: "0000ffe1-0000-1000-8000-00805f9b34fb",
+    image: "/images/products/svakom-sl278b.webp",
     actuator: "震动",
     note: "当前版本控制双端震动；吮吸控制待硬件联调。",
     intensityCommand: svakomVibration10,
@@ -107,6 +114,7 @@ export const toyProtocols: ToyProtocol[] = [
     brand: "HANDYCUM",
     model: "Zero",
     connection: "advertising",
+    image: "/images/products/handycum-zero.jpeg",
     actuator: "震动 + 旋转",
     note: "通过 BLE 广播控制，网页无法稳定发送；需要原生广播适配。",
     intensityCommand: () => new Uint8Array(),
@@ -117,6 +125,7 @@ export const toyProtocols: ToyProtocol[] = [
     brand: "Love Spouse",
     model: "sustory",
     connection: "advertising",
+    image: "/images/products/love-spouse-sustory.webp",
     actuator: "震动 + 伸缩",
     note: "通过 BLE 广播与编码指令控制，需要原生广播适配。",
     intensityCommand: () => new Uint8Array(),
@@ -129,6 +138,7 @@ export const toyProtocols: ToyProtocol[] = [
     connection: "gatt",
     serviceUuid: "0000ee01-0000-1000-8000-00805f9b34fb",
     writeUuid: "0000ee02-0000-1000-8000-00805f9b34fb",
+    image: "/images/products/tingon-xiyu.webp",
     actuator: "震动",
     note: "档位/速度组合命令尚需样机验证，暂不在网页端开放。",
     intensityCommand: () => new Uint8Array(),
