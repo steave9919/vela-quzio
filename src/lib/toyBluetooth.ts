@@ -102,13 +102,19 @@ export class BluetoothToyAdapter {
 
   private async write(frame: Uint8Array) {
     if (!frame.length || !this.characteristic) return;
-    if (this.characteristic.writeValueWithResponse) {
-      await this.characteristic.writeValueWithResponse(frame);
-      return;
-    }
-    if (this.characteristic.writeValueWithoutResponse) {
-      await this.characteristic.writeValueWithoutResponse(frame);
-      return;
+    const properties = this.characteristic.properties;
+    const preferWithoutResponse = Boolean(properties?.writeWithoutResponse && properties?.write === false);
+    const methods = preferWithoutResponse
+      ? [this.characteristic.writeValueWithoutResponse, this.characteristic.writeValueWithResponse]
+      : [this.characteristic.writeValueWithResponse, this.characteristic.writeValueWithoutResponse];
+    for (const writeMethod of methods) {
+      if (!writeMethod) continue;
+      try {
+        await writeMethod.call(this.characteristic, frame);
+        return;
+      } catch {
+        // Some stacks expose both methods but only accept the one matching the characteristic properties.
+      }
     }
     throw new Error("The device write characteristic does not support writing.");
   }
