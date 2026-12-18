@@ -1092,7 +1092,13 @@ function DeviceView({
               protocol.connection === "gatt" && protocol.intensityCommand(50).length > 0;
             return (
               <div className={`hardware-row ${isCurrent ? "connected" : ""}`} key={protocol.id}>
-                <img className="hardware-image" src={protocol.image} alt={`${protocol.brand} ${protocol.model}`} />
+                <img
+                  className="hardware-image"
+                  src={protocol.image}
+                  alt={`${protocol.brand} ${protocol.model}`}
+                  loading="eager"
+                  decoding="async"
+                />
                 <div className="hardware-brand">
                   <span>{protocol.brand}</span>
                   <strong>{protocol.model}</strong>
