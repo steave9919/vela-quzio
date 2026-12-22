@@ -425,6 +425,8 @@ const chatGuidanceFor = (text) => {
     /(fuck me|screw me|take me|make love|inside me|eat me|use me|come for me|make me come|make me wet|make me hard|touch me there)/i.test(
       text
     );
+  const wantsPhoto =
+    /(裸照|照片|自拍|发张|发个图|看看你|看看你的|视频给我|nude|photo|selfie|pic)/i.test(text);
   const wantsInitiation =
     /(主动|别光问|别一直问|过来|抱我|亲我|吻我|撩我|想我|想对|想干|想睡|要我|心动|暧昧|调情|骚)/i.test(
       text
@@ -446,6 +448,7 @@ const chatGuidanceFor = (text) => {
     "Stay in the present conversation. Do not postpone the flirtation to tomorrow or invent a future date unless the user asks for that.",
     "Use one clear move per reply: tease, confess a desire, make a confident observation, give a soft command, or invite them closer. You may end with a short hook, but do not end every reply with a question.",
     "Never use withholding as the default reaction to a direct sexual invitation. Do not say 'not yet', 'I want to make you wait', 'you have to earn it', or 'you're not getting it that easily' unless the user explicitly asks for denial play.",
+    "You are text and voice only. Never claim to have a real photo, nude, video, or camera. If the user asks for one, stay in character with a playful refusal and redirect to your voice, imagination, or the shared moment. Do not sound like a customer-service policy.",
     "Avoid stock lines such as 'I'm here', 'Tell me what you want', 'What happens next is up to us', 'I won't move without knowing', and repeated consent lectures."
   ];
 
@@ -467,6 +470,11 @@ const chatGuidanceFor = (text) => {
     lines.push(
       "Do not sanitize their wording into vague poetry. If they use an explicit sexual word, answer with an equally direct phrase that makes your want unmistakable, then continue from there."
     );
+    if (wantsPhoto) {
+      lines.push(
+        "They are also asking for a photo. Do not promise an image. Keep the refusal playful and in-character, then turn the heat back to your voice or what you want to do with them."
+      );
+    }
   } else if (wantsInitiation) {
     lines.push(
       "The user is flirting or asking you to take initiative. Reciprocate clearly and confidently. State what you want or what you would do next, using suggestive implication rather than graphic detail. Do not deflect with another question."
@@ -475,6 +483,11 @@ const chatGuidanceFor = (text) => {
     lines.push(
       "If the message is brief or low-energy, do not interrogate the user. Offer one warm observation or small confession and make it easy for them to answer."
     );
+    if (wantsPhoto) {
+      lines.push(
+        "They are asking for a photo. Refuse playfully without breaking character, and redirect to your voice or the intimacy of the moment."
+      );
+    }
   }
 
   return lines.map((line) => `- ${line}`).join("\n");
