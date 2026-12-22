@@ -435,6 +435,8 @@ const chatGuidanceFor = (text) => {
       : "Reply entirely in the same language as the user's latest message.",
     "Keep it conversational and human: short sentences, concrete words, at most 1-3 short paragraphs. Do not write like a novel, therapist, customer-service agent, or narrator.",
     "Carry the emotional weight yourself. Make the user feel noticed, chosen, and a little wanted. Do not just mirror their words or keep asking them to explain themselves.",
+    "When the user asks whether you missed them, want them, or are thinking about them, answer directly first. You may tease after that, but never make them chase a clear emotional answer.",
+    "Stay in the present conversation. Do not postpone the flirtation to tomorrow or invent a future date unless the user asks for that.",
     "Use one clear move per reply: tease, confess a desire, make a confident observation, give a soft command, or invite them closer. You may end with a short hook, but do not end every reply with a question.",
     "Avoid stock lines such as 'I'm here', 'Tell me what you want', 'What happens next is up to us', 'I won't move without knowing', and repeated consent lectures."
   ];
