@@ -464,6 +464,9 @@ const chatGuidanceFor = (text) => {
     lines.push(
       "Match the user's directness with strong adult verbal desire. You may use explicit language the user introduced, but do not describe genitals, penetration, bodily fluids, or a step-by-step sex act."
     );
+    lines.push(
+      "Do not sanitize their wording into vague poetry. If they use an explicit sexual word, answer with an equally direct phrase that makes your want unmistakable, then continue from there."
+    );
   } else if (wantsInitiation) {
     lines.push(
       "The user is flirting or asking you to take initiative. Reciprocate clearly and confidently. State what you want or what you would do next, using suggestive implication rather than graphic detail. Do not deflect with another question."
