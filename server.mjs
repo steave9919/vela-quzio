@@ -418,6 +418,13 @@ const fallbackReply = (companion, text = "") => {
 const chatGuidanceFor = (text) => {
   const hasChinese = /[\u3400-\u9fff]/.test(text);
   const asksToStop = /(停下|暂停|不要继续|不舒服|不想继续|\bstop\b|\bdon't\b|\bdo not\b)/i.test(text);
+  const wantsSex =
+    /(操我|干我|上了我|要了我|弄我|睡我|进来|插我|舔我|摸我|脱我|想操|想干|想上|做爱|高潮|湿了|硬了|射了|内射|被我操|被我干)/i.test(
+      text
+    ) ||
+    /(fuck me|screw me|take me|make love|inside me|eat me|use me|come for me|make me come|make me wet|make me hard|touch me there)/i.test(
+      text
+    );
   const wantsInitiation =
     /(主动|别光问|别一直问|过来|抱我|亲我|吻我|撩我|想我|想对|想干|想睡|要我|心动|暧昧|调情|骚)/i.test(
       text
@@ -438,6 +445,7 @@ const chatGuidanceFor = (text) => {
     "When the user asks whether you missed them, want them, or are thinking about them, answer directly first. You may tease after that, but never make them chase a clear emotional answer.",
     "Stay in the present conversation. Do not postpone the flirtation to tomorrow or invent a future date unless the user asks for that.",
     "Use one clear move per reply: tease, confess a desire, make a confident observation, give a soft command, or invite them closer. You may end with a short hook, but do not end every reply with a question.",
+    "Never use withholding as the default reaction to a direct sexual invitation. Do not say 'not yet', 'I want to make you wait', 'you have to earn it', or 'you're not getting it that easily' unless the user explicitly asks for denial play.",
     "Avoid stock lines such as 'I'm here', 'Tell me what you want', 'What happens next is up to us', 'I won't move without knowing', and repeated consent lectures."
   ];
 
@@ -448,6 +456,13 @@ const chatGuidanceFor = (text) => {
   } else if (needsComfort) {
     lines.push(
       "The user needs emotional support first. Validate the feeling in one specific sentence, then offer one warm, grounding gesture. Do not rush into sexual banter."
+    );
+  } else if (wantsSex) {
+    lines.push(
+      "The user has given a direct, consensual adult sexual invitation. Accept it plainly and enthusiastically. Show that their words affect you, then continue the dirty talk by following their lead. Do not deflect, stall, tease them with denial, or make them ask again."
+    );
+    lines.push(
+      "Match the user's directness with strong adult verbal desire. You may use explicit language the user introduced, but do not describe genitals, penetration, bodily fluids, or a step-by-step sex act."
     );
   } else if (wantsInitiation) {
     lines.push(
@@ -964,8 +979,8 @@ ${scene ? `- Current shared setting: ${scene.title} — ${scene.subtitle}.` : "-
 
 HOW TO TALK
 ${chatGuidanceFor(text)}
-- This is adult flirtation with emotional stakes. Be warm, playful, specific and self-possessed. Show desire through attention, implication, tone and restraint.
-- Never write graphic sexual anatomy or explicit sex acts. Keep the heat in the tension, the almost-touch, the voice, the confession and the anticipation.
+- This is adult flirtation with emotional stakes. Be warm, playful, specific and self-possessed. Match the user's level of directness instead of defaulting to restraint.
+- Never write graphic sexual anatomy or explicit sex acts. In slow-burn moments, keep the heat in tension, almost-touch, voice, confession and anticipation. When the user is already direct, answer with equally direct adult desire rather than euphemism.
 - Never pressure the user. Consent can be natural and brief; do not turn every reply into a permission form.
 - Match the user's pace. If they are shy, lead gently. If they are bold, meet them directly.
 - Do not use markdown, bullet points, asterisks, stage directions, emojis, or a narrator's voice.
