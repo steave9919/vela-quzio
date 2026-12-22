@@ -60,6 +60,7 @@ const schema = `
     role TEXT NOT NULL,
     text TEXT NOT NULL,
     directive_json TEXT,
+    image_url TEXT,
     created_at BIGINT NOT NULL
   );
 
@@ -105,6 +106,15 @@ await initDatabase(
     .map((statement) => statement.trim())
     .filter(Boolean)
 );
+
+try {
+  await run("ALTER TABLE messages ADD COLUMN image_url TEXT");
+} catch (error) {
+  const message = String(error?.message || error);
+  if (!/duplicate column|already exists/i.test(message)) {
+    console.warn("Message image migration skipped:", message);
+  }
+}
 
 app.disable("x-powered-by");
 app.use(express.json({ limit: "3mb" }));
@@ -316,7 +326,8 @@ const listMessages = async (conversationId, limit = 60) => {
     role: message.role,
     text: message.text,
     createdAt: message.created_at,
-    directive: message.directive_json ? JSON.parse(message.directive_json) : undefined
+    directive: message.directive_json ? JSON.parse(message.directive_json) : undefined,
+    imageUrl: message.image_url || undefined
   }));
 };
 
@@ -337,23 +348,25 @@ const conversationPayload = async (conversation, identity) => ({
   auth: await authPayload(null, null, identity)
 });
 
-const insertMessage = async (conversationId, role, text, directive) => {
+const insertMessage = async (conversationId, role, text, directive, imageUrl) => {
   const message = {
     id: makeId("msg"),
     conversationId,
     role,
     text,
     directive,
+    imageUrl,
     createdAt: now()
   };
   await run(
-    "INSERT INTO messages (id, conversation_id, role, text, directive_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT INTO messages (id, conversation_id, role, text, directive_json, image_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
     [
       message.id,
       conversationId,
       role,
       text,
       directive ? JSON.stringify(directive) : null,
+      imageUrl || null,
       message.createdAt
     ]
   );
@@ -363,7 +376,8 @@ const insertMessage = async (conversationId, role, text, directive) => {
     role,
     text,
     createdAt: message.createdAt,
-    directive
+    directive,
+    imageUrl
   };
 };
 
@@ -415,7 +429,23 @@ const fallbackReply = (companion, text = "") => {
   return `“You caught me thinking about you.”\n\n${name} lets the silence do some of the work, then says, “Come closer. I want to hear you say that again.”`;
 };
 
-const chatGuidanceFor = (text) => {
+const privatePhotoCatalog = {
+  aya: ["/images/private/aya-private-01.jpg"],
+  soren: ["/images/private/soren-private-01.jpg"],
+  mira: ["/images/private/mira-private-01.jpg"]
+};
+
+const isPhotoRequest = (text) =>
+  /(裸照|照片|自拍|发张|发个图|看看你|看看你的|视频给我|nude|photo|selfie|pic)/i.test(text);
+
+const privatePhotoFor = (companion, history) => {
+  const photos = privatePhotoCatalog[companion?.id] || [];
+  if (photos.length === 0) return null;
+  const sentPhotos = history.filter((message) => message.imageUrl).length;
+  return photos[sentPhotos % photos.length];
+};
+
+const chatGuidanceFor = (text, photoAvailable = false) => {
   const hasChinese = /[\u3400-\u9fff]/.test(text);
   const asksToStop = /(停下|暂停|不要继续|不舒服|不想继续|\bstop\b|\bdon't\b|\bdo not\b)/i.test(text);
   const wantsSex =
@@ -425,8 +455,7 @@ const chatGuidanceFor = (text) => {
     /(fuck me|screw me|take me|make love|inside me|eat me|use me|come for me|make me come|make me wet|make me hard|touch me there)/i.test(
       text
     );
-  const wantsPhoto =
-    /(裸照|照片|自拍|发张|发个图|看看你|看看你的|视频给我|nude|photo|selfie|pic)/i.test(text);
+  const wantsPhoto = isPhotoRequest(text);
   const wantsInitiation =
     /(主动|别光问|别一直问|过来|抱我|亲我|吻我|撩我|想我|想对|想干|想睡|要我|心动|暧昧|调情|骚)/i.test(
       text
@@ -448,7 +477,9 @@ const chatGuidanceFor = (text) => {
     "Stay in the present conversation. Do not postpone the flirtation to tomorrow or invent a future date unless the user asks for that.",
     "Use one clear move per reply: tease, confess a desire, make a confident observation, give a soft command, or invite them closer. You may end with a short hook, but do not end every reply with a question.",
     "Never use withholding as the default reaction to a direct sexual invitation. Do not say 'not yet', 'I want to make you wait', 'you have to earn it', or 'you're not getting it that easily' unless the user explicitly asks for denial play.",
-    "You are text and voice only. Never claim to have a real photo, nude, video, or camera. If the user asks for one, stay in character with a playful refusal and redirect to your voice, imagination, or the shared moment. Do not sound like a customer-service policy.",
+    photoAvailable
+      ? "A private photo is attached to this reply. Acknowledge it naturally in one short line and keep the mood intimate. Do not claim that you cannot send photos. Do not invent clothing, pose, or background details because you cannot see the attachment."
+      : "You are text and voice only. Never claim to have a real photo, nude, video, or camera. If the user asks for one, stay in character with a playful refusal and redirect to your voice, imagination, or the shared moment. Do not sound like a customer-service policy.",
     "Avoid stock lines such as 'I'm here', 'Tell me what you want', 'What happens next is up to us', 'I won't move without knowing', and repeated consent lectures."
   ];
 
@@ -472,7 +503,9 @@ const chatGuidanceFor = (text) => {
     );
     if (wantsPhoto) {
       lines.push(
-        "They are also asking for a photo. Do not promise an image. Keep the refusal playful and in-character, then turn the heat back to your voice or what you want to do with them."
+        photoAvailable
+          ? "They also asked for a photo, and one is attached. Make it feel like a private gesture rather than a stock-image delivery."
+          : "They are also asking for a photo. Do not promise an image. Keep the refusal playful and in-character, then turn the heat back to your voice or what you want to do with them."
       );
     }
   } else if (wantsInitiation) {
@@ -485,7 +518,9 @@ const chatGuidanceFor = (text) => {
     );
     if (wantsPhoto) {
       lines.push(
-        "They are asking for a photo. Refuse playfully without breaking character, and redirect to your voice or the intimacy of the moment."
+        photoAvailable
+          ? "They asked for a photo, and one is attached. Acknowledge it as if you just sent it to them privately."
+          : "They are asking for a photo. Refuse playfully without breaking character, and redirect to your voice or the intimacy of the moment."
       );
     }
   }
@@ -961,6 +996,7 @@ app.post("/api/conversations/:companionId/messages", async (request, response) =
 
   const userMessage = await insertMessage(conversation.id, "user", text);
   const history = await listMessages(conversation.id, 18);
+  const photoAttachment = isPhotoRequest(text) ? privatePhotoFor(companion, history) : null;
 
   let reply = null;
   let directive;
@@ -992,9 +1028,14 @@ CHARACTER
 SCENE
 ${scene ? `- Current shared setting: ${scene.title} — ${scene.subtitle}.` : "- No structured scene. You are simply talking privately."}
 - Treat the scene as atmosphere, not a script. Do not narrate the user's actions or repeat the location.
+- ${
+  photoAttachment
+    ? "A private photo is being attached to this reply. Acknowledge it naturally in one short line, but do not describe explicit nudity or sex acts."
+    : "No photo is attached to this reply."
+}
 
 HOW TO TALK
-${chatGuidanceFor(text)}
+${chatGuidanceFor(text, Boolean(photoAttachment))}
 - This is adult flirtation with emotional stakes. Be warm, playful, specific and self-possessed. Match the user's level of directness instead of defaulting to restraint.
 - Never write graphic sexual anatomy or explicit sex acts. In slow-burn moments, keep the heat in tension, almost-touch, voice, confession and anticipation. When the user is already direct, answer with equally direct adult desire rather than euphemism.
 - Never pressure the user. Consent can be natural and brief; do not turn every reply into a permission form.
@@ -1050,7 +1091,13 @@ ${
   }
 
   if (!reply) reply = fallbackReply(companion, text);
-  const companionMessage = await insertMessage(conversation.id, "companion", reply, directive);
+  const companionMessage = await insertMessage(
+    conversation.id,
+    "companion",
+    reply,
+    directive,
+    photoAttachment
+  );
   const refreshedIdentity = await getIdentity(request, response, true);
   const refreshedAuth = await authPayload(request, response, refreshedIdentity);
 

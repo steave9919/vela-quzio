@@ -438,11 +438,13 @@ function DiscoverView({
 function MessageBubble({
   message,
   companion,
-  onSpeak
+  onSpeak,
+  onPhotoLoad
 }: {
   message: Message;
   companion: Companion;
   onSpeak: (message: Message) => void;
+  onPhotoLoad: () => void;
 }) {
   if (message.role === "system") {
     return (
@@ -458,7 +460,27 @@ function MessageBubble({
     <div className={`message-row ${isUser ? "user" : "companion"}`}>
       {!isUser ? <Avatar companion={companion} size="small" /> : null}
       <div className="message-stack">
-        <div className={`message-bubble ${isUser ? "user-bubble" : "companion-bubble"}`}>
+        <div
+          className={`message-bubble ${isUser ? "user-bubble" : "companion-bubble"} ${
+            message.imageUrl ? "has-photo" : ""
+          }`}
+        >
+          {message.imageUrl ? (
+            <a
+              className="message-photo"
+              href={message.imageUrl}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`View ${companion.name}'s photo`}
+            >
+              <img
+                src={message.imageUrl}
+                alt={`${companion.name} private photo`}
+                loading="lazy"
+                onLoad={onPhotoLoad}
+              />
+            </a>
+          ) : null}
           {message.text.split("\n").map((line, index) =>
             line ? <p key={`${message.id}-${index}`}>{line}</p> : <br key={`${message.id}-${index}`} />
           )}
@@ -537,6 +559,12 @@ function ChatView({
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages.length, sending]);
+
+  const scrollToLatest = () => {
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+    });
+  };
 
   useEffect(() => {
     window.localStorage.setItem("vela-voice-on", String(voiceOn));
@@ -688,7 +716,13 @@ function ChatView({
         </div>
 
         {messages.map((message) => (
-          <MessageBubble key={message.id} message={message} companion={companion} onSpeak={speakMessage} />
+          <MessageBubble
+            key={message.id}
+            message={message}
+            companion={companion}
+            onSpeak={speakMessage}
+            onPhotoLoad={scrollToLatest}
+          />
         ))}
         {loading && messages.length === 0 ? (
           <div className="chat-loading">Opening the private room…</div>

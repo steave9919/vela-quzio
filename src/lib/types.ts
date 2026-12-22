@@ -37,6 +37,7 @@ export type Message = {
   createdAt: number;
   directive?: ToyDirective;
   memory?: string;
+  imageUrl?: string;
 };
 
 export type ToyDirective = {

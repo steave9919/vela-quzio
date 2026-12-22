@@ -950,6 +950,47 @@ h3 {
   margin-top: 9px;
 }
 
+.message-bubble.has-photo {
+  width: min(320px, 100%);
+  padding: 8px;
+}
+
+.message-bubble.has-photo p {
+  padding-left: 7px;
+  padding-right: 7px;
+}
+
+.message-bubble.has-photo p:first-of-type {
+  margin-top: 4px;
+}
+
+.message-bubble.has-photo p:last-child {
+  padding-bottom: 4px;
+}
+
+.message-photo {
+  display: block;
+  width: 100%;
+  margin: 0 0 9px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: #171317;
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.32);
+}
+
+.message-photo img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  transition: transform 220ms ease;
+}
+
+.message-photo:hover img {
+  transform: scale(1.018);
+}
+
 .companion-bubble {
   border-bottom-left-radius: 6px;
   color: #eee7e1;
