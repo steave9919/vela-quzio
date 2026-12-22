@@ -435,8 +435,21 @@ const privatePhotoCatalog = {
   mira: ["/images/private/mira-private-01.jpg"]
 };
 
-const isPhotoRequest = (text) =>
-  /(裸照|照片|自拍|发张|发个图|看看你|看看你的|视频给我|nude|photo|selfie|pic)/i.test(text);
+const isPhotoRequest = (text) => {
+  const mentionsPhoto =
+    /(裸照|照片|自拍|发张|发个图|看看你|看看你的|视频给我|nude|photo|selfie|pic)/i.test(text);
+  if (!mentionsPhoto) return false;
+  if (/(不发|别发|不要发|不用发|不想看照片|照片不用|别给|没有照片|别提照片)/i.test(text)) {
+    return false;
+  }
+  if (
+    /(刚才|上次|那张|这张).*(照片|图)|(照片|图).*(刚才|上次)/i.test(text) &&
+    !/(再发|再来一张|还想看|再给我)/i.test(text)
+  ) {
+    return false;
+  }
+  return true;
+};
 
 const privatePhotoFor = (companion, history) => {
   const photos = privatePhotoCatalog[companion?.id] || [];
