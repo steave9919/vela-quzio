@@ -10,19 +10,53 @@ import type {
 
 type JsonError = Error & { status?: number; code?: string; payload?: unknown };
 
-const request = async <T>(url: string, options?: RequestInit): Promise<T> => {
-  const response = await fetch(url, {
-    credentials: "same-origin",
-    ...options,
-    headers: {
-      ...(options?.body ? { "Content-Type": "application/json" } : {}),
-      ...options?.headers
-    }
-  });
+const sleep = (milliseconds: number) =>
+  new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 
-  const payload = await response.json().catch(() => ({}));
+const request = async <T>(url: string, options?: RequestInit): Promise<T> => {
+  let response: Response | null = null;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      response = await fetch(url, {
+        credentials: "same-origin",
+        ...options,
+        headers: {
+          ...(options?.body ? { "Content-Type": "application/json" } : {}),
+          ...options?.headers
+        }
+      });
+    } catch {
+      if (attempt === 0) {
+        await sleep(1800);
+        continue;
+      }
+      throw new Error("Could not reach VELA. Check your connection and try again.");
+    }
+
+    if ([502, 503, 504].includes(response.status) && attempt === 0) {
+      await sleep(2500);
+      continue;
+    }
+    break;
+  }
+
+  if (!response) throw new Error("Could not reach VELA. Try again in a moment.");
+
+  const text = await response.text();
+  let payload: { error?: string; code?: string; [key: string]: unknown } = {};
+  try {
+    payload = text ? JSON.parse(text) : {};
+  } catch {
+    payload = {};
+  }
+
   if (!response.ok) {
-    const error = new Error(payload.error || "Request failed") as JsonError;
+    const fallback =
+      response.status === 502 || response.status === 503 || response.status === 504
+        ? "VELA is waking up. Please try again in a few seconds."
+        : `Request failed (${response.status}).`;
+    const error = new Error(payload.error || fallback) as JsonError;
     error.status = response.status;
     error.code = payload.code;
     error.payload = payload;
