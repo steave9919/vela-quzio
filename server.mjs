@@ -616,7 +616,9 @@ const privatePhotoCatalog = {
 
 const isPhotoRequest = (text) => {
   const mentionsPhoto =
-    /(裸照|照片|图片|发张|发个图|看看你|看看你的|视频给我|nude|photo|selfie|pic)/i.test(text);
+    /(裸照|照片|图片|自拍|发张|发个图|发一张|再发一张|再发|来一张|给我一张|看看你|看看你的|给我看|看你的(?:胸|锁骨|肩|背)|视频给我|nude|photo|selfie|pic)/i.test(
+      text
+    );
   if (!mentionsPhoto) return false;
   if (/(不发|别发|不要发|不用发|不想看照片|照片不用|别给|没有照片|别提照片)/i.test(text)) {
     return false;
