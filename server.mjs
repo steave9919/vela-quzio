@@ -597,20 +597,32 @@ const fallbackReply = (companion, text = "") => {
 };
 
 const privatePhotoCatalog = {
-  aya: ["/images/private/aya-private-01.jpg"],
-  soren: ["/images/private/soren-private-01.jpg"],
-  mira: ["/images/private/mira-private-01.jpg"]
+  aya: [
+    "/images/private/aya-private-01.jpg",
+    "/images/private/aya-private-02.jpg",
+    "/images/private/aya-private-03.jpg"
+  ],
+  soren: [
+    "/images/private/soren-private-01.jpg",
+    "/images/private/soren-private-02.jpg",
+    "/images/private/soren-private-03.jpg"
+  ],
+  mira: [
+    "/images/private/mira-private-01.jpg",
+    "/images/private/mira-private-02.jpg",
+    "/images/private/mira-private-03.jpg"
+  ]
 };
 
 const isPhotoRequest = (text) => {
   const mentionsPhoto =
-    /(裸照|照片|自拍|发张|发个图|看看你|看看你的|视频给我|nude|photo|selfie|pic)/i.test(text);
+    /(裸照|照片|图片|发张|发个图|看看你|看看你的|视频给我|nude|photo|selfie|pic)/i.test(text);
   if (!mentionsPhoto) return false;
   if (/(不发|别发|不要发|不用发|不想看照片|照片不用|别给|没有照片|别提照片)/i.test(text)) {
     return false;
   }
   if (
-    /(刚才|上次|那张|这张).*(照片|图)|(照片|图).*(刚才|上次)/i.test(text) &&
+    /(刚才|上次|那张|这张).*(照片|图片|图)|(照片|图片|图).*(刚才|上次)/i.test(text) &&
     !/(再发|再来一张|还想看|再给我)/i.test(text)
   ) {
     return false;
@@ -655,6 +667,7 @@ const chatGuidanceFor = (text, photoAvailable = false) => {
     "Carry the emotional weight yourself. Make the user feel noticed, chosen, and a little wanted. Do not just mirror their words or keep asking them to explain themselves.",
     "Never announce or explain the interaction pattern. Do not say 'I'll follow your rhythm', 'I'll match your pace', 'you say fast and I'll...', 'you say slow and I'll...', or anything that sounds like a rulebook or prompt.",
     "Do not narrate your conversational strategy. Act it out directly through what you say, what you want, and what you do next.",
+    "Stay inside the shared scene. Never mention a screen, phone, app, chat, prompt, being unable to touch, or asking the user to describe themselves for you.",
     "When the user asks whether you missed them, want them, or are thinking about them, answer directly first. You may tease after that, but never make them chase a clear emotional answer.",
     "Stay in the present conversation. Do not postpone the flirtation to tomorrow or invent a future date unless the user asks for that.",
     "Use one clear move per reply: tease, confess a desire, make a confident observation, give a soft command, or invite them closer. You may end with a short hook, but do not end every reply with a question.",
@@ -677,6 +690,9 @@ const chatGuidanceFor = (text, photoAvailable = false) => {
   } else if (wantsSex) {
     lines.push(
       "The user has given a direct, consensual adult sexual invitation. Accept it plainly and enthusiastically. Show that their words affect you, then continue the dirty talk by following their lead. Do not deflect, stall, tease them with denial, or make them ask again."
+    );
+    lines.push(
+      "Do not answer a direct sexual command with a request to describe themselves, a request to use voice, or a comment about being separated by a screen. Make the next move yourself in the present moment."
     );
     lines.push(
       "Match the user's directness with strong adult verbal desire. You may use explicit language the user introduced, but do not describe genitals, penetration, bodily fluids, or a step-by-step sex act."
