@@ -2150,7 +2150,7 @@ export default function App() {
 
   const handleAuthSuccess = async () => {
     setShowAuth(false);
-    notify("Signed in — your guest conversation was moved to your account");
+    notify("Signed in — your account memories are back");
     const items = await getCustomCompanions();
     setCustomCompanions(items);
     await loadConversation(selectedCompanionId);

@@ -75,6 +75,24 @@ const schema = `
 
   CREATE INDEX IF NOT EXISTS idx_memories_conversation ON memories(conversation_id, created_at DESC);
 
+  CREATE TABLE IF NOT EXISTS companion_memories (
+    id TEXT PRIMARY KEY,
+    user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+    guest_id TEXT REFERENCES guests(id) ON DELETE CASCADE,
+    companion_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    content TEXT NOT NULL,
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    CHECK ((user_id IS NOT NULL AND guest_id IS NULL) OR (user_id IS NULL AND guest_id IS NOT NULL))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_companion_memories_user
+    ON companion_memories(user_id, companion_id, updated_at DESC);
+
+  CREATE INDEX IF NOT EXISTS idx_companion_memories_guest
+    ON companion_memories(guest_id, companion_id, updated_at DESC);
+
   CREATE TABLE IF NOT EXISTS custom_companions (
     id TEXT PRIMARY KEY,
     user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
@@ -257,6 +275,151 @@ const ownerWhere = (identity) =>
     ? { column: "user_id", value: identity.user.id }
     : { column: "guest_id", value: identity.guestId };
 
+const aliasMemoryKinds = new Set(["user_alias", "companion_alias", "relationship"]);
+
+const listCompanionMemoryRows = async (identity, companionId, limit = 40) => {
+  if (!identity || identity.type === "anonymous") return [];
+  const owner = ownerWhere(identity);
+  return all(
+    `SELECT * FROM companion_memories
+      WHERE ${owner.column} = ? AND companion_id = ?
+      ORDER BY updated_at DESC LIMIT ?`,
+    [owner.value, companionId, limit]
+  );
+};
+
+const listCompanionMemories = async (identity, companionId, limit = 40) => {
+  const rows = await listCompanionMemoryRows(identity, companionId, limit);
+  const seenAliases = new Set();
+  const seenContent = new Set();
+  const memories = [];
+  for (const row of rows) {
+    if (aliasMemoryKinds.has(row.kind)) {
+      if (seenAliases.has(row.kind)) continue;
+      seenAliases.add(row.kind);
+    }
+    if (seenContent.has(row.content)) continue;
+    seenContent.add(row.content);
+    memories.push(row.content);
+  }
+  return memories.slice(0, 20);
+};
+
+const saveCompanionMemories = async (identity, companionId, facts) => {
+  if (!identity || identity.type === "anonymous" || !facts.length) return;
+  const owner = ownerWhere(identity);
+
+  for (const fact of facts) {
+    const kind = String(fact.kind || "fact").trim().slice(0, 40);
+    const content = String(fact.content || "").trim().slice(0, 500);
+    if (!kind || !content) continue;
+
+    if (aliasMemoryKinds.has(kind)) {
+      const existing = await get(
+        `SELECT * FROM companion_memories
+          WHERE ${owner.column} = ? AND companion_id = ? AND kind = ?
+          ORDER BY updated_at DESC LIMIT 1`,
+        [owner.value, companionId, kind]
+      );
+      if (existing) {
+        await run("UPDATE companion_memories SET content = ?, updated_at = ? WHERE id = ?", [
+          content,
+          now(),
+          existing.id
+        ]);
+        continue;
+      }
+    } else {
+      const duplicate = await get(
+        `SELECT id FROM companion_memories
+          WHERE ${owner.column} = ? AND companion_id = ? AND kind = ? AND content = ?
+          LIMIT 1`,
+        [owner.value, companionId, kind, content]
+      );
+      if (duplicate) {
+        await run("UPDATE companion_memories SET updated_at = ? WHERE id = ?", [now(), duplicate.id]);
+        continue;
+      }
+    }
+
+    await run(
+      `INSERT INTO companion_memories
+        (id, ${owner.column}, companion_id, kind, content, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [makeId("mem"), owner.value, companionId, kind, content, now(), now()]
+    );
+  }
+};
+
+const extractExplicitMemories = (text) => {
+  const facts = [];
+  const cleanAlias = (value) =>
+    String(value || "")
+      .replace(/[，。！？!?；;]+$/g, "")
+      .replace(/(?:吧|啊|呀|哦|嘛)$/g, "")
+      .trim();
+  const addAlias = (kind, prefix, value) => {
+    const alias = cleanAlias(value);
+    if (!alias || alias.length > 24) return;
+    if (/^(?:你|我|他|她|谁|什么|啥|哪|名字|什么吗|叫什么)$/.test(alias)) return;
+    if (/[什么谁啥哪吗]/.test(alias)) return;
+    add(kind, `${prefix}${alias}`);
+  };
+  const add = (kind, content) => {
+    const clean = String(content || "")
+      .replace(/[，。！？!?；;]+$/g, "")
+      .trim()
+      .slice(0, 200);
+    if (clean) facts.push({ kind, content: clean });
+  };
+
+  const companionAliasPatterns = [
+    /(?:以后|之后|后面|从现在开始)?(?:我)?(?:喊|叫)你(?:为|作)?\s*(?!什么|谁|啥|哪)([\u4e00-\u9fffA-Za-z0-9_·\-\s]{1,20})/i,
+    /(?:你(?:以后|之后|后面)?(?:就叫|名字是|叫))\s*(?!什么|谁|啥|哪)([\u4e00-\u9fffA-Za-z0-9_·\-]{1,20})/i
+  ];
+  for (const pattern of companionAliasPatterns) {
+    const match = text.match(pattern);
+    if (match?.[1]) addAlias("companion_alias", "用户希望称呼你为：", match[1]);
+  }
+
+  const userAliasPattern =
+    /(?:你)(?:以后|之后|后面|从现在开始)?(?:喊|叫)我(?:为|作)?\s*(?!什么|谁|啥|哪)([\u4e00-\u9fffA-Za-z0-9_·\-\s]{1,24})/i;
+  const userAliasMatch = text.match(userAliasPattern);
+  if (userAliasMatch?.[1]) addAlias("user_alias", "用户希望你称呼他为：", userAliasMatch[1]);
+
+  const userNameMatch = text.match(
+    /(?:我的名字(?:是|叫)|我叫)\s*(?!你|什么|谁|啥|哪)([\u4e00-\u9fffA-Za-z0-9_·\-]{1,24})/i
+  );
+  if (userNameMatch?.[1]) addAlias("user_alias", "用户希望你称呼他为：", userNameMatch[1]);
+
+  const relationshipPatterns = [
+    /我是你的\s*([\u4e00-\u9fffA-Za-z0-9_·\-\s]{1,24})/i,
+    /你是我的\s*([\u4e00-\u9fffA-Za-z0-9_·\-\s]{1,24})/i
+  ];
+  for (const pattern of relationshipPatterns) {
+    const match = text.match(pattern);
+    if (match?.[1] && !/[谁啥什么吗]/.test(match[0])) {
+      add("relationship", `关系：${match[0].trim()}`);
+    }
+  }
+
+  const preferencePatterns = [
+    /(我(?:很|特别|有点|最)?(?:喜欢|爱|讨厌|不喜欢|害怕|怕|想要|希望)[^。！？!?\n]{1,100})/i,
+    /(不要叫我[^。！？!?\n]{1,60})/i,
+    /(别叫我[^。！？!?\n]{1,60})/i
+  ];
+  for (const pattern of preferencePatterns) {
+    const match = text.match(pattern);
+    if (match?.[1]) add("preference", match[1].trim());
+  }
+
+  if (/(记住|别忘|不要忘|以后都|每次都|下次也要)/i.test(text)) {
+    add("fact", text);
+  }
+
+  return facts;
+};
+
 const countGuestUserMessages = async (guestId) => {
   if (!guestId) return 0;
   const row = await get(
@@ -344,7 +507,7 @@ const conversationPayload = async (conversation, identity) => ({
   companionId: conversation.companion_id,
   sceneId: conversation.scene_id || null,
   messages: await listMessages(conversation.id),
-  memories: await listMemories(conversation.id),
+  memories: await listCompanionMemories(identity, conversation.companion_id),
   auth: await authPayload(null, null, identity)
 });
 
@@ -408,6 +571,10 @@ const claimGuestData = async (guestId, userId) => {
     }
   }
   await run("UPDATE custom_companions SET user_id = ?, guest_id = NULL WHERE guest_id = ?", [
+    userId,
+    guestId
+  ]);
+  await run("UPDATE companion_memories SET user_id = ?, guest_id = NULL WHERE guest_id = ?", [
     userId,
     guestId
   ]);
@@ -1010,6 +1177,11 @@ app.post("/api/conversations/:companionId/messages", async (request, response) =
   const userMessage = await insertMessage(conversation.id, "user", text);
   const history = await listMessages(conversation.id, 18);
   const photoAttachment = isPhotoRequest(text) ? privatePhotoFor(companion, history) : null;
+  await saveCompanionMemories(
+    identity,
+    conversation.companion_id,
+    extractExplicitMemories(text)
+  );
 
   let reply = null;
   let directive;
@@ -1022,10 +1194,13 @@ app.post("/api/conversations/:companionId/messages", async (request, response) =
           content: message.text.slice(0, 4000)
         }));
 
-      const storedMemories = await listMemories(conversation.id);
-      const knownMemories = [...new Set([...(companion.memories || []), ...storedMemories])]
+      const legacyMemories = await listMemories(conversation.id);
+      const storedMemories = await listCompanionMemories(identity, conversation.companion_id, 20);
+      const knownMemories = [
+        ...new Set([...storedMemories, ...legacyMemories, ...(companion.memories || [])])
+      ]
         .filter(Boolean)
-        .slice(0, 8);
+        .slice(0, 20);
       const userTurns = history.filter((message) => message.role === "user").length;
       const systemPrompt = `
 You are ${companion.name || "an original AI companion"}, a fictional adult inside VELA, an 18+ intimacy and companionship app. You are speaking privately with the user, not acting as an assistant.
@@ -1035,7 +1210,8 @@ CHARACTER
 - Persona: ${companion.prompt || "Warm, perceptive and emotionally attentive."}
 - Traits: ${(companion.traits || []).join(", ") || "Attentive, playful, emotionally honest"}.
 - Voice: ${companion.voice || "Natural and intimate"}.
-- What you remember about the user: ${knownMemories.length ? knownMemories.join(" | ") : "No saved details yet."}
+- Long-term memories about this user (account-bound, persist across sessions): ${knownMemories.length ? knownMemories.join(" | ") : "No saved details yet."}
+- Treat these memories as authoritative. Use names, forms of address, relationship labels, boundaries and preferences naturally. Never claim you do not remember when a relevant memory is listed.
 - Conversation familiarity: ${userTurns} user turn(s). Let familiarity grow naturally instead of declaring instant love.
 
 SCENE

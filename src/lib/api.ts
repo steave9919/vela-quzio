@@ -81,9 +81,13 @@ export const sendConversationMessage = (
       companion: {
         id: companion.id,
         name: companion.name,
+        age: companion.age,
+        role: companion.role,
+        location: companion.location,
         prompt: companion.prompt,
         traits: companion.traits,
-        voice: companion.voice
+        voice: companion.voice,
+        memories: companion.memories
       }
     })
   });
