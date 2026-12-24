@@ -1177,6 +1177,111 @@ h3 {
   border-color: rgba(255, 255, 255, 0.2);
 }
 
+.play-circle-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0 1px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.play-circle-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.play-circle-label {
+  flex: 0 0 auto;
+  color: #70686f;
+  font-size: 8px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.play-doll-chip {
+  min-height: 28px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 100px;
+  background: rgba(255, 255, 255, 0.025);
+  color: #9a929a;
+  font-size: 9px;
+}
+
+.play-doll-chip.active {
+  border-color: rgba(240, 183, 195, 0.34);
+  background: rgba(240, 183, 195, 0.12);
+  color: #f2d3d9;
+}
+
+.play-doll-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.bottom-voice-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 0 0;
+}
+
+.bottom-voice-toggle {
+  min-height: 30px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 100px;
+  background: rgba(255, 255, 255, 0.025);
+  color: #8d858e;
+  font-size: 9px;
+}
+
+.bottom-voice-toggle small {
+  color: #665f67;
+  font-size: 8px;
+}
+
+.bottom-voice-toggle.active {
+  border-color: rgba(226, 166, 170, 0.28);
+  background: rgba(226, 166, 170, 0.1);
+  color: #f0c8ce;
+}
+
+.bottom-voice-toggle.active small {
+  color: #a77f88;
+}
+
+.voice-preset-select {
+  max-width: 150px;
+  min-height: 30px;
+  padding: 0 24px 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 100px;
+  background: rgba(255, 255, 255, 0.035);
+  color: #d7cbd0;
+  font: inherit;
+  font-size: 9px;
+}
+
+.voice-preview-button {
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid rgba(226, 166, 170, 0.22);
+  border-radius: 100px;
+  background: rgba(226, 166, 170, 0.08);
+  color: #e8bdc5;
+  font-size: 9px;
+}
+
 .voice-listening-bar {
   min-height: 38px;
   display: flex;
@@ -1527,6 +1632,142 @@ h3 {
   margin-top: 4px;
 }
 
+.roleplay-hero {
+  min-height: 220px;
+  padding: 27px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  border: 1px solid rgba(226, 166, 170, 0.16);
+  border-radius: 25px;
+  background:
+    radial-gradient(circle at 82% 12%, rgba(226, 166, 170, 0.2), transparent 36%),
+    linear-gradient(135deg, rgba(29, 19, 28, 0.96), rgba(12, 10, 14, 0.98));
+}
+
+.roleplay-hero h1 {
+  max-width: 620px;
+  margin: 8px 0 10px;
+  font-size: clamp(34px, 5vw, 64px);
+  line-height: 0.96;
+  letter-spacing: -0.055em;
+}
+
+.roleplay-hero p:last-child {
+  max-width: 560px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.roleplay-hero-mark {
+  width: 96px;
+  height: 96px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 50%;
+  color: #e3b2bb;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.roleplay-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 13px;
+  margin-top: 14px;
+}
+
+.roleplay-card {
+  min-height: 340px;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 21px;
+  text-align: left;
+  background: #141016;
+}
+
+.roleplay-card img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 300ms ease;
+}
+
+.roleplay-card:hover img {
+  transform: scale(1.035);
+}
+
+.roleplay-card-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, rgba(7, 6, 9, 0.96) 3%, rgba(7, 6, 9, 0.2) 64%, rgba(7, 6, 9, 0.32));
+}
+
+.roleplay-card-top,
+.roleplay-card-bottom {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+}
+
+.roleplay-card-top {
+  top: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 8px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.roleplay-card-bottom {
+  bottom: 16px;
+}
+
+.roleplay-card-bottom strong {
+  display: block;
+  font-size: 24px;
+  letter-spacing: -0.045em;
+}
+
+.roleplay-card-bottom p {
+  min-height: 30px;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 10px;
+  line-height: 1.45;
+  margin-top: 4px;
+}
+
+.roleplay-card-bottom small {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 11px;
+  color: #edc2c9;
+  font-size: 9px;
+}
+
+.roleplay-disclaimer {
+  margin-top: 14px;
+  padding: 13px 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.055);
+  border-radius: 14px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.022);
+  font-size: 9px;
+}
+
 .build-scene-card {
   display: flex;
   align-items: center;
@@ -1868,6 +2109,55 @@ h3 {
   border: 1px solid var(--line);
   border-radius: 23px;
   background: rgba(255, 255, 255, 0.022);
+}
+
+.play-circle-panel {
+  margin-top: 14px;
+  padding: 23px;
+  border: 1px solid var(--line);
+  border-radius: 23px;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(225, 143, 166, 0.08), transparent 38%),
+    rgba(255, 255, 255, 0.022);
+}
+
+.play-doll-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.play-doll-edit-row {
+  padding: 8px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.play-doll-edit-row.active {
+  border-color: rgba(240, 183, 195, 0.3);
+  background: rgba(240, 183, 195, 0.07);
+}
+
+.play-doll-edit-row input {
+  min-width: 0;
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.2);
+  color: var(--paper);
+  font: inherit;
+}
+
+.play-doll-edit-row .button {
+  min-height: 36px;
+  padding: 0 13px;
+  font-size: 9px;
 }
 
 .hardware-intro {
@@ -3037,6 +3327,24 @@ h3 {
   .scene-mini {
     min-width: 235px;
     min-height: 195px;
+  }
+
+  .roleplay-hero {
+    min-height: 250px;
+    padding: 23px;
+  }
+
+  .roleplay-hero-mark {
+    display: none;
+  }
+
+  .roleplay-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .roleplay-card {
+    min-height: 260px;
   }
 
   .companion-row {

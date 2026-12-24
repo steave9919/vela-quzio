@@ -7,6 +7,7 @@ import {
   CircleStop,
   Cloud,
   Cpu,
+  Drama,
   Eye,
   Heart,
   Home,
@@ -33,7 +34,7 @@ import {
   Zap
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { companions, patternLabels, scenes, suggestions } from "./lib/data";
+import { companions, patternLabels, roleplayCharacters, scenes, suggestions } from "./lib/data";
 import {
   createCustomCompanion,
   ensureConversation,
@@ -49,6 +50,7 @@ import type {
   AuthState,
   Companion,
   Message,
+  PlayCircleState,
   ProfileState,
   Scene,
   ToyDirective,
@@ -63,10 +65,12 @@ import {
 } from "./lib/speech";
 import { gattToyProtocols, toyProtocols } from "./lib/toyProtocols";
 import { BluetoothToyAdapter, webBluetoothSupported } from "./lib/toyBluetooth";
+import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 
-type View = "discover" | "chat" | "scenes" | "device" | "profile";
+type View = "discover" | "chat" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
+const appVersion = "2026-12-24-5";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -84,6 +88,14 @@ const initialToy: ToyState = {
   aiControl: true,
   maxIntensity: 78,
   consent: false
+};
+
+const initialPlayCircle: PlayCircleState = {
+  dolls: [
+    { id: "doll-1", name: "娇娇" },
+    { id: "doll-2", name: "连连" }
+  ],
+  activeId: "doll-1"
 };
 
 const emptyAuth: AuthState = {
@@ -127,13 +139,6 @@ const localMessageId = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : `pending-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-
-const sceneOpening = (companion: Companion) =>
-  companion.id === "aya"
-    ? "The last visitor left twenty minutes ago. I locked the front door, but I kept the key in my hand.\n\nWe have the room to ourselves. Choose where you want to stand."
-    : companion.id === "soren"
-      ? "The studio is empty. The city looks like a drawing through the rain.\n\nOne room. One rule. You choose both, and I'll take care of the rest."
-      : "The booth is warm and the city has gone quiet. I pull one headphone away from my ear.\n\nTell me whether you want the rhythm to lead, or whether you want to fight it.";
 
 function BrandMark() {
   return (
@@ -239,6 +244,7 @@ function ShellSidebar({
       <nav className="side-nav">
         <NavItem active={view === "discover"} label="Discover" icon={<Home size={19} />} onClick={() => setView("discover")} />
         <NavItem active={view === "chat"} label="Conversations" icon={<MessageCircle size={19} />} onClick={() => setView("chat")} />
+        <NavItem active={view === "roleplay"} label="Roleplay" icon={<Drama size={19} />} onClick={() => setView("roleplay")} />
         <NavItem active={view === "scenes"} label="Scenes" icon={<Sparkles size={19} />} onClick={() => setView("scenes")} />
         <NavItem active={view === "device"} label="Connected room" icon={<Waves size={19} />} onClick={() => setView("device")} />
       </nav>
@@ -270,6 +276,7 @@ function MobileNav({ view, setView }: { view: View; setView: (view: View) => voi
     <nav className="mobile-nav">
       <NavItem active={view === "discover"} label="Home" icon={<Home size={20} />} onClick={() => setView("discover")} />
       <NavItem active={view === "chat"} label="Chat" icon={<MessageCircle size={20} />} onClick={() => setView("chat")} />
+      <NavItem active={view === "roleplay"} label="Play" icon={<Drama size={20} />} onClick={() => setView("roleplay")} />
       <NavItem active={view === "scenes"} label="Scenes" icon={<Sparkles size={20} />} onClick={() => setView("scenes")} />
       <NavItem active={view === "device"} label="Toy" icon={<Waves size={20} />} onClick={() => setView("device")} />
       <NavItem active={view === "profile"} label="You" icon={<UserRound size={20} />} onClick={() => setView("profile")} />
@@ -522,6 +529,8 @@ function ChatView({
   messages,
   activeScene,
   toy,
+  playCircle,
+  voicePreset,
   auth,
   loading,
   onBack,
@@ -531,12 +540,16 @@ function ChatView({
   onOpenDevice,
   onOpenMemory,
   onNotify,
+  onSelectPlayDoll,
+  onVoicePresetChange,
   sending
 }: {
   companion: Companion;
   messages: Message[];
   activeScene: Scene | null;
   toy: ToyState;
+  playCircle: PlayCircleState;
+  voicePreset: string;
   auth: AuthState;
   loading: boolean;
   onBack: () => void;
@@ -546,6 +559,8 @@ function ChatView({
   onOpenDevice: () => void;
   onOpenMemory: () => void;
   onNotify: (message: string) => void;
+  onSelectPlayDoll: (id: string) => void;
+  onVoicePresetChange: (id: string) => void;
   sending: boolean;
 }) {
   const [draft, setDraft] = useState("");
@@ -575,9 +590,9 @@ function ChatView({
     const lastCompanionMessage = [...messages].reverse().find((message) => message.role === "companion");
     if (voiceOn && lastCompanionMessage && lastCompanionMessage.id !== lastSpokenId.current) {
       lastSpokenId.current = lastCompanionMessage.id;
-      speakCompanionText(lastCompanionMessage.text, companion);
+      speakCompanionText(lastCompanionMessage.text, companion, voicePreset);
     }
-  }, [messages, voiceOn, companion]);
+  }, [messages, voiceOn, companion, voicePreset]);
 
   useEffect(
     () => () => {
@@ -599,7 +614,7 @@ function ChatView({
       onNotify("This mobile browser does not support voice playback.");
       return;
     }
-    speakCompanionText(message.text, companion);
+    speakCompanionText(message.text, companion, voicePreset);
   };
 
   const toggleVoice = () => {
@@ -617,7 +632,7 @@ function ChatView({
     const lastCompanionMessage = [...messages].reverse().find((message) => message.role === "companion");
     if (lastCompanionMessage) {
       lastSpokenId.current = lastCompanionMessage.id;
-      speakCompanionText(lastCompanionMessage.text, companion);
+      speakCompanionText(lastCompanionMessage.text, companion, voicePreset);
     } else {
       onNotify("Send a message first, then tap the speaker again.");
     }
@@ -678,13 +693,6 @@ function ChatView({
           </div>
         </div>
         <div className="chat-header-actions">
-          <button
-            className={`icon-button ${voiceOn ? "voice-active" : ""}`}
-            onClick={toggleVoice}
-            aria-label={voiceOn ? "Turn voice off" : "Turn voice on"}
-          >
-            {voiceOn ? <Volume2 size={19} /> : <VolumeX size={19} />}
-          </button>
           <button className="icon-button" onClick={onOpenMemory} aria-label="Memory">
             <Eye size={19} />
           </button>
@@ -763,6 +771,62 @@ function ChatView({
                 <ChevronRight size={14} />
               </button>
             )}
+
+            <div className="play-circle-bar">
+              <span className="play-circle-label">Play circle</span>
+              {playCircle.dolls.map((doll) => (
+                <button
+                  key={doll.id}
+                  className={`play-doll-chip ${playCircle.activeId === doll.id ? "active" : ""}`}
+                  onClick={() => onSelectPlayDoll(doll.id)}
+                >
+                  <span className="play-doll-dot" />
+                  {doll.name}
+                </button>
+              ))}
+            </div>
+
+            <div className="bottom-voice-row">
+              <button
+                className={`bottom-voice-toggle ${voiceOn ? "active" : ""}`}
+                onClick={toggleVoice}
+                aria-label={voiceOn ? "Turn automatic voice off" : "Turn automatic voice on"}
+              >
+                {voiceOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
+                <span>{voiceOn ? "Voice on" : "Voice off"}</span>
+                <small>Auto-play replies</small>
+              </button>
+              <select
+                className="voice-preset-select"
+                value={voicePreset}
+                onChange={(event) => onVoicePresetChange(event.target.value)}
+                aria-label="Voice style"
+              >
+                {voicePresets.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                className="voice-preview-button"
+                onClick={() => speakCompanionText("靠近一点……我想贴着你说。", companion, voicePreset)}
+              >
+                试听
+              </button>
+              <button
+                className="voice-preview-button english"
+                onClick={() =>
+                  speakCompanionText(
+                    "Come closer. I want to tell you something.",
+                    companion,
+                    voicePreset
+                  )
+                }
+              >
+                EN
+              </button>
+            </div>
 
             <div className="suggestion-row">
               {suggestions.slice(0, 3).map((suggestion) => (
@@ -904,6 +968,65 @@ function ScenesView({
   );
 }
 
+function RoleplayView({ onStartRoleplay }: { onStartRoleplay: (companion: Companion) => void }) {
+  return (
+    <div className="page roleplay-page">
+      <header className="page-topbar">
+        <div>
+          <p className="eyebrow">Private casting room</p>
+          <h2>Choose a role.</h2>
+        </div>
+        <button className="icon-button">
+          <Drama size={19} />
+        </button>
+      </header>
+
+      <section className="roleplay-hero">
+        <div>
+          <p className="eyebrow">Fictional adults only</p>
+          <h1>Step into a different room.</h1>
+          <p>
+            Pick a character, a setting and a mood. Every role is an original adult character.
+            The scene starts with you.
+          </p>
+        </div>
+        <span className="roleplay-hero-mark">
+          <Drama size={42} />
+        </span>
+      </section>
+
+      <div className="roleplay-grid">
+        {roleplayCharacters.map((character, index) => (
+          <button
+            className={`roleplay-card roleplay-card-${(index % 3) + 1}`}
+            key={character.id}
+            onClick={() => onStartRoleplay(character)}
+          >
+            <img src={character.image} alt={`${character.name}, ${character.role}`} />
+            <div className="roleplay-card-shade" />
+            <div className="roleplay-card-top">
+              <span>{character.role}</span>
+              <span>{character.age}</span>
+            </div>
+            <div className="roleplay-card-bottom">
+              <strong>{character.name}</strong>
+              <p>{character.tagline}</p>
+              <small>
+                <Play size={11} fill="currentColor" /> Start roleplay
+              </small>
+            </div>
+          </button>
+        ))}
+      </div>
+
+      <div className="roleplay-disclaimer">
+        <ShieldCheck size={15} />
+        <span>Original fictional adult characters. No family members are used as sexual roles.</span>
+      </div>
+    </div>
+  );
+}
+
 function ConnectionRing({ toy }: { toy: ToyState }) {
   const ring = toy.connected ? toy.intensity : 0;
   return (
@@ -920,6 +1043,8 @@ function ConnectionRing({ toy }: { toy: ToyState }) {
 function DeviceView({
   toy,
   setToy,
+  playCircle,
+  setPlayCircle,
   companion,
   notify,
   realToy,
@@ -929,6 +1054,8 @@ function DeviceView({
 }: {
   toy: ToyState;
   setToy: React.Dispatch<React.SetStateAction<ToyState>>;
+  playCircle: PlayCircleState;
+  setPlayCircle: React.Dispatch<React.SetStateAction<PlayCircleState>>;
   companion: Companion;
   notify: (message: string) => void;
   realToy: { status: "idle" | "connecting" | "connected" | "error"; name?: string; protocolId?: string; message?: string };
@@ -985,6 +1112,19 @@ function DeviceView({
       pattern,
       intensity: pattern === "stop" ? 0 : Math.max(12, current.intensity)
     }));
+  };
+
+  const updateDollName = (id: string, name: string) => {
+    setPlayCircle((current) => ({
+      ...current,
+      dolls: current.dolls.map((doll) => (doll.id === id ? { ...doll, name: name.slice(0, 20) } : doll))
+    }));
+  };
+
+  const setActiveDoll = (id: string) => {
+    setPlayCircle((current) => ({ ...current, activeId: id }));
+    const doll = playCircle.dolls.find((item) => item.id === id);
+    if (doll?.name) notify(`${doll.name} is now the active toy`);
   };
 
   return (
@@ -1095,6 +1235,39 @@ function DeviceView({
             <p>Control permission ends when the room closes.</p>
           </div>
           <span className="consent-chip">{toy.consent ? "Granted" : "Required"}</span>
+        </div>
+      </section>
+
+      <section className="play-circle-panel">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">Play circle</p>
+            <h3>Name your two toys</h3>
+          </div>
+          <span className="mini-status">Active toy</span>
+        </div>
+        <p className="hardware-intro">
+          The active toy receives AI control. Switch during chat and {companion.name} will follow the name on stage.
+        </p>
+        <div className="play-doll-editor">
+          {playCircle.dolls.map((doll) => (
+            <div
+              className={`play-doll-edit-row ${playCircle.activeId === doll.id ? "active" : ""}`}
+              key={doll.id}
+            >
+              <input
+                value={doll.name}
+                onChange={(event) => updateDollName(doll.id, event.target.value)}
+                aria-label={`Play doll ${doll.id} name`}
+              />
+              <button
+                className={`button ${playCircle.activeId === doll.id ? "button-primary" : "button-ghost"}`}
+                onClick={() => setActiveDoll(doll.id)}
+              >
+                {playCircle.activeId === doll.id ? "On stage" : "Set active"}
+              </button>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -1886,6 +2059,14 @@ function Toast({ message }: { message: string }) {
 export default function App() {
   const [profile, setProfile] = useStoredState<ProfileState>("vela-profile-v2", initialProfile);
   const [toy, setToy] = useStoredState<ToyState>("vela-toy-v2", initialToy);
+  const [playCircle, setPlayCircle] = useStoredState<PlayCircleState>(
+    "vela-play-circle-v1",
+    initialPlayCircle
+  );
+  const [voicePreset, setVoicePreset] = useStoredState<string>(
+    "vela-voice-preset-v1",
+    defaultVoicePresetId
+  );
   const [realToy, setRealToy] = useState<{
     status: "idle" | "connecting" | "connected" | "error";
     name?: string;
@@ -1909,7 +2090,10 @@ export default function App() {
   const [activeScene, setActiveScene] = useState<Scene | null>(null);
   const [customCompanions, setCustomCompanions] = useState<Companion[]>([]);
 
-  const allCompanions = useMemo(() => [...companions, ...customCompanions], [customCompanions]);
+  const allCompanions = useMemo(
+    () => [...companions, ...roleplayCharacters, ...customCompanions],
+    [customCompanions]
+  );
   const selectedCompanion = useMemo(
     () => allCompanions.find((companion) => companion.id === selectedCompanionId) ?? companions[0],
     [allCompanions, selectedCompanionId]
@@ -2009,7 +2193,17 @@ export default function App() {
   useEffect(() => {
     fetch("/api/health")
       .then((response) => response.json())
-      .then((data: { aiConfigured?: boolean }) => setAiMode(data.aiConfigured ? "model" : "demo"))
+      .then((data: { aiConfigured?: boolean; version?: string }) => {
+        setAiMode(data.aiConfigured ? "model" : "demo");
+        if (
+          data.version &&
+          data.version !== appVersion &&
+          !window.sessionStorage.getItem("vela-version-reload")
+        ) {
+          window.sessionStorage.setItem("vela-version-reload", "1");
+          window.location.reload();
+        }
+      })
       .catch(() => setAiMode("demo"));
   }, []);
 
@@ -2075,13 +2269,36 @@ export default function App() {
     setView("chat");
   };
 
+  const selectPlayDoll = (id: string) => {
+    const doll = playCircle.dolls.find((item) => item.id === id);
+    if (!doll || playCircle.activeId === id) return;
+    setPlayCircle((current) => ({ ...current, activeId: id }));
+    setMessages((current) => [
+      ...current,
+      {
+        id: localMessageId(),
+        role: "system",
+        text: `Play doll active: ${doll.name}`,
+        createdAt: Date.now()
+      }
+    ]);
+    notify(`${doll.name} is on stage`);
+  };
+
+  const startRoleplay = async (character: Companion) => {
+    setSelectedCompanionId(character.id);
+    setView("chat");
+    notify(`${character.name} is ready`);
+    await loadConversation(character.id);
+  };
+
   const startScene = async (scene: Scene) => {
     const companion = companions.find((item) => item.id === scene.companionId) ?? companions[0];
     setSelectedCompanionId(companion.id);
     setView("chat");
     try {
       await ensureConversation(companion.id, companion.opening.join("\n\n"));
-      const payload = await startConversationScene(companion.id, scene, sceneOpening(companion));
+      const payload = await startConversationScene(companion, scene, playCircle);
       applyConversation(payload);
       notify(`Scene started: ${scene.title}`);
     } catch (error) {
@@ -2122,7 +2339,8 @@ export default function App() {
         text,
         activeScene,
         toy.connected,
-        toy.aiControl
+        toy.aiControl,
+        playCircle
       );
       setMessages((current) => [
         ...current.filter((message) => message.id !== pending.id),
@@ -2222,6 +2440,8 @@ export default function App() {
             messages={messages}
             activeScene={activeScene}
             toy={toy}
+            playCircle={playCircle}
+            voicePreset={voicePreset}
             auth={auth}
             loading={conversationLoading}
             onBack={() => setView("discover")}
@@ -2234,6 +2454,8 @@ export default function App() {
             onOpenDevice={() => setView("device")}
             onOpenMemory={() => setShowMemory(true)}
             onNotify={notify}
+            onSelectPlayDoll={selectPlayDoll}
+            onVoicePresetChange={setVoicePreset}
             sending={sending}
           />
         ) : null}
@@ -2242,10 +2464,14 @@ export default function App() {
           <ScenesView onStartScene={startScene} selectedCompanion={selectedCompanion} />
         ) : null}
 
+        {view === "roleplay" ? <RoleplayView onStartRoleplay={startRoleplay} /> : null}
+
         {view === "device" ? (
           <DeviceView
             toy={toy}
             setToy={setToy}
+            playCircle={playCircle}
+            setPlayCircle={setPlayCircle}
             companion={selectedCompanion}
             notify={notify}
             realToy={realToy}

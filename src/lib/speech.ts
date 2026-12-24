@@ -85,14 +85,15 @@ export const stopSpeaking = () => {
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();
 };
 
-export const speakCompanionText = (text: string, companion: Companion) => {
+export const speakCompanionText = (text: string, companion: Companion, voicePreset: string) => {
   if (!speechSynthesisSupported() || !text.trim()) return;
   stopSpeaking();
 
   const params = new URLSearchParams({
     text: text.slice(0, 1800),
     accent: companion.accent,
-    character: companion.name
+    character: companion.name,
+    style: voicePreset
   });
   const audio = new Audio(`/api/tts?${params.toString()}`);
   audio.preload = "auto";

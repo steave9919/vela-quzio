@@ -81,6 +81,24 @@ AI_THINKING=disabled
 
 `BASE_URL` must be the exact public origin, including `https://`.
 
+## Voice service
+
+The app now supports a production Doubao/Volcengine TTS path while retaining Edge
+as a fallback. Create an API key for the Volcengine speech service, then add these
+Render environment variables:
+
+```env
+TTS_PROVIDER=auto
+TTS_EDGE_FALLBACK=true
+VOLC_TTS_API_KEY=...
+VOLC_TTS_RESOURCE_ID=seed-tts-2.0
+```
+
+When `VOLC_TTS_API_KEY` is present, `TTS_PROVIDER=auto` uses Volcengine first.
+If the speech request fails, the server falls back to Edge only when
+`TTS_EDGE_FALLBACK=true`. The active backend is exposed at `/api/tts/status`;
+the existing API key used for chat is not a valid speech-service key.
+
 ## Persistent storage
 
 The database is stored at:
