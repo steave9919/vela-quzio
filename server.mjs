@@ -24,6 +24,10 @@ const volcTtsResourceId = String(process.env.VOLC_TTS_RESOURCE_ID || "seed-tts-2
 const volcTtsBaseUrl = String(
   process.env.VOLC_TTS_BASE_URL || "https://openspeech.bytedance.com"
 ).replace(/\/$/, "");
+const volcTtsFreeCharLimit = Math.max(
+  0,
+  Number(process.env.VOLC_TTS_FREE_CHAR_LIMIT ?? 20000)
+);
 const volcTtsConfigured = Boolean(volcTtsApiKey || (volcTtsAppId && volcTtsAccessKey));
 const ttsEdgeFallback = String(process.env.TTS_EDGE_FALLBACK ?? "true").toLowerCase() !== "false";
 const effectiveTtsProvider =
@@ -130,6 +134,11 @@ const schema = `
 
   CREATE INDEX IF NOT EXISTS idx_custom_companions_user ON custom_companions(user_id, created_at);
   CREATE INDEX IF NOT EXISTS idx_custom_companions_guest ON custom_companions(guest_id, created_at);
+
+  CREATE TABLE IF NOT EXISTS service_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
 `;
 
 await initDatabase(
@@ -991,6 +1000,35 @@ const escapeSsml = (text) =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
 
+const volcUsageStateKey = "volc_tts_chars";
+let volcCharsUsedTotal = null;
+let volcUsageLock = Promise.resolve();
+let volcQuotaExhausted = false;
+
+const loadVolcUsage = async () => {
+  if (volcCharsUsedTotal !== null) return;
+  const row = await get("SELECT value FROM service_state WHERE key = ?", [volcUsageStateKey]);
+  volcCharsUsedTotal = Math.max(0, Number(row?.value || 0));
+  volcQuotaExhausted =
+    volcTtsFreeCharLimit > 0 && volcCharsUsedTotal >= volcTtsFreeCharLimit;
+};
+
+const saveVolcUsage = async (nextValue) => {
+  volcCharsUsedTotal = Math.max(0, Math.round(nextValue));
+  volcQuotaExhausted =
+    volcTtsFreeCharLimit > 0 && volcCharsUsedTotal >= volcTtsFreeCharLimit;
+  await run(
+    "INSERT INTO service_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    [volcUsageStateKey, String(volcCharsUsedTotal)]
+  );
+};
+
+const withVolcUsageLock = (task) => {
+  const next = volcUsageLock.then(task, task);
+  volcUsageLock = next.catch(() => {});
+  return next;
+};
+
 const parseVolcAudioResponse = (raw) => {
   const chunks = [];
   let terminalCode = null;
@@ -1116,6 +1154,21 @@ const synthesizeVolc = async ({ text, styleId, isChinese, isMaleCharacter, userI
   };
 };
 
+const synthesizeVolcWithBudget = async (args) =>
+  withVolcUsageLock(async () => {
+    await loadVolcUsage();
+    if (
+      volcTtsFreeCharLimit > 0 &&
+      volcCharsUsedTotal + String(args.text || "").length > volcTtsFreeCharLimit
+    ) {
+      volcQuotaExhausted = true;
+      throw new Error("Volc TTS free quota budget exhausted.");
+    }
+    const result = await synthesizeVolc(args);
+    await saveVolcUsage(volcCharsUsedTotal + String(args.text || "").length);
+    return result;
+  });
+
 const synthesizeEdge = async ({ text, styleId, isChinese, isMaleCharacter }) => {
   const chinesePreset = chineseVoicePresets[styleId] || chineseVoicePresets["peach-sweet"];
   const englishPreset = englishVoicePresets[styleId] || englishVoicePresets["peach-sweet"];
@@ -1184,7 +1237,7 @@ app.get("/api/tts", async (request, response) => {
     let logId = null;
     if (effectiveTtsProvider === "volc" && volcTtsConfigured) {
       try {
-        const result = await synthesizeVolc({
+        const result = await synthesizeVolcWithBudget({
           text: spokenText,
           styleId,
           isChinese,
@@ -1195,6 +1248,9 @@ app.get("/api/tts", async (request, response) => {
         logId = result.logId;
       } catch (error) {
         console.error("Volc TTS error:", error);
+        if (/quota|exceed|limit|budget|insufficient|余额|额度|欠费|free/i.test(String(error?.message || error))) {
+          volcQuotaExhausted = true;
+        }
         if (!ttsEdgeFallback) throw error;
         providerUsed = "edge-fallback";
       }
@@ -1219,12 +1275,26 @@ app.get("/api/tts", async (request, response) => {
   }
 });
 
-app.get("/api/tts/status", (_request, response) => {
+app.get("/api/tts/status", async (_request, response) => {
+  if (volcTtsConfigured) {
+    try {
+      await loadVolcUsage();
+    } catch (error) {
+      console.warn("TTS usage status unavailable:", error);
+    }
+  }
   response.json({
     ok: true,
     requestedProvider: ttsProviderSetting,
     effectiveProvider: effectiveTtsProvider,
     volcConfigured: volcTtsConfigured,
+    freeCharLimit: volcTtsFreeCharLimit,
+    charsUsed: volcCharsUsedTotal ?? 0,
+    charsRemaining:
+      volcTtsFreeCharLimit > 0
+        ? Math.max(0, volcTtsFreeCharLimit - (volcCharsUsedTotal ?? 0))
+        : null,
+    quotaExhausted: volcQuotaExhausted,
     edgeFallback: ttsEdgeFallback,
     resourceId: volcTtsResourceId
   });

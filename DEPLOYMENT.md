@@ -92,12 +92,19 @@ TTS_PROVIDER=auto
 TTS_EDGE_FALLBACK=true
 VOLC_TTS_API_KEY=...
 VOLC_TTS_RESOURCE_ID=seed-tts-2.0
+VOLC_TTS_FREE_CHAR_LIMIT=20000
 ```
 
 When `VOLC_TTS_API_KEY` is present, `TTS_PROVIDER=auto` uses Volcengine first.
 If the speech request fails, the server falls back to Edge only when
 `TTS_EDGE_FALLBACK=true`. The active backend is exposed at `/api/tts/status`;
 the existing API key used for chat is not a valid speech-service key.
+
+The free Volcengine TTS 2.0 trial shown in the official billing document is
+20,000 characters for half a year. VELA persists the character count in
+`service_state` and stops calling Volc after that budget is consumed, so it does
+not silently roll into paid usage. Set `VOLC_TTS_FREE_CHAR_LIMIT` to the exact
+allowance shown in your speech console if it differs.
 
 ## Persistent storage
 
