@@ -11,7 +11,18 @@ const app = express();
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || "127.0.0.1";
 const baseUrl = (process.env.BASE_URL || `http://${host}:${port}`).replace(/\/$/, "");
-const aiConfigured = Boolean(process.env.AI_API_KEY);
+const appVersion = "2026-12-24-7";
+const aiApiKey = String(process.env.AI_API_KEY || "").trim();
+const aiConfigured = Boolean(aiApiKey);
+const aiBaseUrl = String(
+  process.env.AI_BASE_URL || "https://ark.cn-beijing.volces.com/api/v3"
+).replace(/\/$/, "");
+const aiModel = String(
+  process.env.AI_MODEL || "deepseek-v4-1-flash-261214"
+).trim();
+const aiThinking = String(process.env.AI_THINKING || "disabled").trim().toLowerCase();
+const aiTemperature = Number(process.env.AI_TEMPERATURE || 0.82);
+const aiMaxTokens = Number(process.env.AI_MAX_TOKENS || 480);
 const guestMessageLimit = Math.max(0, Number(process.env.GUEST_MESSAGE_LIMIT ?? 3));
 const guestLimitEnabled = guestMessageLimit > 0;
 const sessionDays = 30;
@@ -1303,10 +1314,11 @@ app.get("/api/tts/status", async (_request, response) => {
 app.get("/api/health", (_request, response) => {
   response.json({
     ok: true,
-    version: "2026-12-24-6",
+    version: appVersion,
     aiConfigured,
-    provider: process.env.AI_BASE_URL || "https://api.openai.com/v1",
-    model: process.env.AI_MODEL || "gpt-4.1-mini",
+    provider: aiBaseUrl,
+    model: aiModel,
+    thinking: aiThinking,
     database: databaseMode,
     ttsProvider: effectiveTtsProvider,
     ttsConfigured: volcTtsConfigured,
@@ -1831,6 +1843,8 @@ app.post("/api/conversations/:companionId/messages", async (request, response) =
   const familySexRequest = isFamilySexRequest(text);
 
   let reply = null;
+  let replySource = "fallback";
+  let modelResponseModel = null;
   let directive;
   if (familySexRequest) {
     reply = localSafeReframeReply(text, userAlias);
@@ -1896,29 +1910,37 @@ ${
 `;
 
       const requestBody = {
-        model: process.env.AI_MODEL || "gpt-4.1-mini",
-        temperature: Number(process.env.AI_TEMPERATURE || 0.92),
-        max_tokens: Number(process.env.AI_MAX_TOKENS || 360),
+        model: aiModel,
+        temperature: aiTemperature,
+        max_tokens: aiMaxTokens,
         messages: [{ role: "system", content: systemPrompt }, ...recentMessages]
       };
-      if (process.env.AI_THINKING === "enabled" || process.env.AI_THINKING === "disabled") {
-        requestBody.thinking = { type: process.env.AI_THINKING };
+      if (aiThinking === "enabled" || aiThinking === "disabled") {
+        requestBody.thinking = { type: aiThinking };
       }
 
       const upstream = await fetch(
-        `${(process.env.AI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "")}/chat/completions`,
+        `${aiBaseUrl}/chat/completions`,
         {
           method: "POST",
           headers: {
-            Authorization: `Bearer ${process.env.AI_API_KEY}`,
+            Authorization: `Bearer ${aiApiKey}`,
             "Content-Type": "application/json"
           },
           body: JSON.stringify(requestBody)
         }
       );
-      if (!upstream.ok) throw new Error(`Model request failed: ${upstream.status}`);
+      if (!upstream.ok) {
+        const detail = (await upstream.text())
+          .replace(/\s+/g, " ")
+          .slice(0, 500);
+        throw new Error(
+          `Model request failed: ${upstream.status}${detail ? ` - ${detail}` : ""}`
+        );
+      }
       const payload = await upstream.json();
       const raw = payload.choices?.[0]?.message?.content?.trim() || "";
+      modelResponseModel = payload.model || aiModel;
       const match = raw.match(/<toy>\s*(\{[\s\S]*?\})\s*<\/toy>/i);
       if (match) {
         try {
@@ -1928,6 +1950,7 @@ ${
         }
       }
       reply = raw.replace(/<toy>[\s\S]*?<\/toy>/gi, "").trim();
+      if (reply) replySource = "model";
     } catch (error) {
       console.error("Model request error:", error);
     }
@@ -1936,11 +1959,13 @@ ${
   if (reply && isModelRefusal(reply)) {
     if (isDirectSexualQuestion(text)) reply = localSexualReply(text, userAlias);
     else if (isAddressRequest(text)) reply = fallbackReply(companion, text, userAlias);
+    replySource = "fallback";
   }
   if (!reply) {
     reply = isDirectSexualQuestion(text)
       ? localSexualReply(text, userAlias)
       : fallbackReply(companion, text, userAlias);
+    replySource = "fallback";
   }
   const companionMessage = await insertMessage(
     conversation.id,
@@ -1956,7 +1981,8 @@ ${
     userMessage,
     companionMessage,
     directive,
-    source: aiConfigured ? "model" : "fallback",
+    source: replySource,
+    model: replySource === "model" ? modelResponseModel : null,
     auth: refreshedAuth
   });
 });

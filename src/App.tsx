@@ -70,7 +70,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-24-5";
+const appVersion = "2026-12-24-7";
 
 const initialProfile: ProfileState = {
   ageVerified: false,

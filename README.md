@@ -42,11 +42,15 @@ Create `.env` from `.env.example`:
 
 ```env
 AI_API_KEY=your_key
-AI_BASE_URL=https://api.openai.com/v1
-AI_MODEL=gpt-4.1-mini
+AI_BASE_URL=https://ark.cn-beijing.volces.com/api/v3
+AI_MODEL=deepseek-v4-1-flash-261214
+AI_THINKING=disabled
 ```
 
-Without an API key, VELA uses a deterministic local demo-intelligence mode so the whole product remains testable offline.
+The default chat model is DeepSeek V4.1 Flash through Volcengine Ark's
+OpenAI-compatible endpoint. Any compatible provider can be used by overriding
+`AI_BASE_URL` and `AI_MODEL`. Without an API key, VELA uses a deterministic
+local demo-intelligence mode so the whole product remains testable offline.
 
 ## Real toy integration
 
