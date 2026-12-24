@@ -1062,7 +1062,7 @@ const synthesizeVolc = async ({ text, styleId, isChinese, isMaleCharacter, userI
       ? "zh_male_dongfanghaoran_uranus_bigtts"
       : preset.volcSpeaker
     : isMaleCharacter
-      ? "en_male_ethan_tob"
+      ? "en_male_kevin_uranus_bigtts"
       : preset.volcSpeaker;
   const contextText = isChinese
     ? isMaleCharacter
