@@ -3440,6 +3440,19 @@ h3 {
   max-width: min(610px, 88%);
 }
 
+.group-message-row.is-speaking .companion-bubble {
+  border-color: rgba(235, 178, 191, 0.34);
+  background: rgba(226, 166, 170, 0.085);
+  box-shadow: 0 0 0 1px rgba(226, 166, 170, 0.08), 0 12px 35px rgba(0, 0, 0, 0.16);
+}
+
+.group-speaking-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #d6a6b1;
+}
+
 .group-speaker-label {
   margin: 0 0 5px 3px;
   display: flex;

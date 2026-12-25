@@ -73,7 +73,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "group" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-8";
+const appVersion = "2026-12-25-9";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -1105,6 +1105,7 @@ function GroupView({
   );
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState("");
+  const [speakingMessageId, setSpeakingMessageId] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<ReturnType<typeof createSpeechRecognizer>>(null);
   const spokenIdsRef = useRef<Set<string>>(new Set());
@@ -1135,6 +1136,7 @@ function GroupView({
     recognitionRef.current?.abort();
     setListening(false);
     setInterim("");
+    setSpeakingMessageId("");
   }, [participantKey]);
 
   useEffect(() => {
@@ -1158,11 +1160,13 @@ function GroupView({
       if (!speaker) return;
       voiceQueueRef.current = voiceQueueRef.current.then(async () => {
         if (run !== voiceRunRef.current) return;
+        setSpeakingMessageId(message.id);
         await speakCompanionTextAndWait(
           message.text,
           speaker,
           groupVoicePresetFor(speaker, participants)
         );
+        if (run === voiceRunRef.current) setSpeakingMessageId("");
       });
     });
   }, [messages, participants, voiceOn]);
@@ -1172,6 +1176,7 @@ function GroupView({
       voiceRunRef.current += 1;
       stopSpeaking();
       recognitionRef.current?.abort();
+      setSpeakingMessageId("");
     },
     []
   );
@@ -1184,9 +1189,17 @@ function GroupView({
     });
   };
 
+  const interruptVoicePlayback = () => {
+    voiceRunRef.current += 1;
+    voiceQueueRef.current = Promise.resolve();
+    stopSpeaking();
+    setSpeakingMessageId("");
+  };
+
   const submit = (value: string) => {
     const text = value.trim();
     if (!text || sending) return;
+    interruptVoicePlayback();
     setDraft("");
     void onSend(text);
   };
@@ -1199,16 +1212,24 @@ function GroupView({
       onNotify("This browser does not support voice playback.");
       return;
     }
-    voiceRunRef.current += 1;
-    stopSpeaking();
-    speakCompanionText(message.text, speaker, groupVoicePresetFor(speaker, participants));
+    interruptVoicePlayback();
+    setSpeakingMessageId(message.id);
+    const audio = speakCompanionText(
+      message.text,
+      speaker,
+      groupVoicePresetFor(speaker, participants)
+    );
+    const clearSpeaking = () => {
+      setSpeakingMessageId((current) => (current === message.id ? "" : current));
+    };
+    audio?.addEventListener("ended", clearSpeaking, { once: true });
+    audio?.addEventListener("error", clearSpeaking, { once: true });
   };
 
   const toggleVoice = () => {
     if (voiceOn) {
-      voiceRunRef.current += 1;
+      interruptVoicePlayback();
       setVoiceOn(false);
-      stopSpeaking();
       return;
     }
     if (!speechSynthesisSupported()) {
@@ -1227,11 +1248,13 @@ function GroupView({
         const run = voiceRunRef.current;
         voiceQueueRef.current = voiceQueueRef.current.then(async () => {
           if (run !== voiceRunRef.current) return;
+          setSpeakingMessageId(latest.id);
           await speakCompanionTextAndWait(
             latest.text,
             speaker,
             groupVoicePresetFor(speaker, participants)
           );
+          if (run === voiceRunRef.current) setSpeakingMessageId("");
         });
       }
     } else {
@@ -1249,8 +1272,7 @@ function GroupView({
       setListening(false);
       return;
     }
-    voiceRunRef.current += 1;
-    stopSpeaking();
+    interruptVoicePlayback();
     const recognizer = createSpeechRecognizer(
       (text) => {
         setInterim("");
@@ -1380,7 +1402,12 @@ function GroupView({
           const speaker =
             participants.find((participant) => participant.id === message.speakerId) || participants[0];
           return (
-            <div className={`message-row ${isUser ? "user" : "companion"} group-message-row`} key={message.id}>
+            <div
+              className={`message-row ${isUser ? "user" : "companion"} group-message-row ${
+                speakingMessageId === message.id ? "is-speaking" : ""
+              }`}
+              key={message.id}
+            >
               {!isUser ? <Avatar companion={speaker} size="small" /> : null}
               <div className="message-stack group-message-stack">
                 {!isUser ? (
@@ -1396,6 +1423,11 @@ function GroupView({
                 </div>
                 <div className="message-meta">
                   <span>{formatTime(message.createdAt)}</span>
+                  {speakingMessageId === message.id ? (
+                    <span className="group-speaking-pill">
+                      <Volume2 size={10} /> Speaking
+                    </span>
+                  ) : null}
                   {!isUser ? (
                     <button
                       className="message-speak"
@@ -1493,7 +1525,13 @@ function GroupView({
           <textarea
             rows={1}
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onFocus={() => {
+              if (speakingMessageId) interruptVoicePlayback();
+            }}
+            onChange={(event) => {
+              if (speakingMessageId) interruptVoicePlayback();
+              setDraft(event.target.value);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
