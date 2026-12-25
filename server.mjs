@@ -11,7 +11,7 @@ const app = express();
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || "127.0.0.1";
 const baseUrl = (process.env.BASE_URL || `http://${host}:${port}`).replace(/\/$/, "");
-const appVersion = "2026-12-24-7";
+const appVersion = "2026-12-25-1";
 const aiApiKey = String(process.env.AI_API_KEY || "").trim();
 const aiConfigured = Boolean(aiApiKey);
 const aiBaseUrl = String(
@@ -1144,9 +1144,8 @@ const synthesizeVolc = async ({ text, styleId, isChinese, isMaleCharacter, userI
         speech_rate: Number(preset.volcRate ?? -6),
         loudness_rate: 0
       },
-      additions: {
-        context_texts: [contextText]
-      }
+      // Doubao TTS 2.0 expects a JSON-encoded string here, not a nested object.
+      additions: JSON.stringify({ context_texts: [contextText] })
     }
   };
   const response = await fetch(`${volcTtsBaseUrl}/api/v3/tts/unidirectional/sse`, {
