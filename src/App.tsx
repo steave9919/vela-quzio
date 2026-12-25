@@ -73,7 +73,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "group" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-6";
+const appVersion = "2026-12-25-7";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -1032,23 +1032,7 @@ const groupSuggestions = [
   "Team up on me."
 ];
 
-const groupVoiceStyles = [
-  "nightingale-whisper",
-  "peach-sweet",
-  "sultry-lazy",
-  "scarlet-mature",
-  "little-full-bright",
-  "pear-spicy",
-  "nightshade-seduction"
-];
-
-const groupVoicePresetFor = (companion: Companion) => {
-  if (/soren|adrian|kai/i.test(companion.name)) return "sultry-lazy";
-  if (/aya/i.test(companion.name)) return "nightingale-whisper";
-  if (/mira/i.test(companion.name)) return "peach-sweet";
-  const seed = [...companion.id].reduce((total, character) => total + character.charCodeAt(0), 0);
-  return groupVoiceStyles[seed % groupVoiceStyles.length];
-};
+const groupVoicePresetFor = (_companion: Companion) => "nightshade-seduction";
 
 const preferredChatLanguage = (): "zh" | "en" => {
   const saved = window.localStorage.getItem("vela-chat-language");
@@ -1450,7 +1434,7 @@ function GroupView({
             <small>Auto-play each character</small>
           </button>
           <span className="group-voice-note">
-            {participants.length} distinct voices · tap Voice on any reply to replay it
+            Default style: Nightshade · seductive · tap Voice to replay
           </span>
         </div>
 

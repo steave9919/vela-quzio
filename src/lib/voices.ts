@@ -50,4 +50,4 @@ export const voicePresets: VoicePreset[] = [
   }
 ];
 
-export const defaultVoicePresetId = "peach-sweet";
+export const defaultVoicePresetId = "nightshade-seduction";
