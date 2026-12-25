@@ -128,22 +128,44 @@ export const sendConversationMessage = (
     })
   });
 
-export const sendGroupMessage = (participants: Companion[], messages: GroupMessage[]) =>
+const groupPayload = (
+  participants: Companion[],
+  messages: GroupMessage[],
+  language: "zh" | "en",
+  phase: "opening" | "chat"
+) => ({
+  participants: participants.map((participant) => ({
+    id: participant.id,
+    name: participant.name,
+    age: participant.age,
+    role: participant.role,
+    prompt: participant.prompt,
+    traits: participant.traits
+  })),
+  messages: messages.slice(-24),
+  language,
+  phase
+});
+
+export const startGroupRoomChat = (participants: Companion[], language: "zh" | "en") =>
   request<{ replies: GroupReply[]; source: "model" | "fallback"; model: string | null }>(
     "/api/group-chat",
     {
       method: "POST",
-      body: JSON.stringify({
-        participants: participants.map((participant) => ({
-          id: participant.id,
-          name: participant.name,
-          age: participant.age,
-          role: participant.role,
-          prompt: participant.prompt,
-          traits: participant.traits
-        })),
-        messages: messages.slice(-24)
-      })
+      body: JSON.stringify(groupPayload(participants, [], language, "opening"))
+    }
+  );
+
+export const sendGroupMessage = (
+  participants: Companion[],
+  messages: GroupMessage[],
+  language: "zh" | "en"
+) =>
+  request<{ replies: GroupReply[]; source: "model" | "fallback"; model: string | null }>(
+    "/api/group-chat",
+    {
+      method: "POST",
+      body: JSON.stringify(groupPayload(participants, messages, language, "chat"))
     }
   );
 

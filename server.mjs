@@ -11,7 +11,7 @@ const app = express();
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || "127.0.0.1";
 const baseUrl = (process.env.BASE_URL || `http://${host}:${port}`).replace(/\/$/, "");
-const appVersion = "2026-12-25-5";
+const appVersion = "2026-12-25-6";
 const aiApiKey = String(process.env.AI_API_KEY || "").trim();
 const aiConfigured = Boolean(aiApiKey);
 const aiBaseUrl = String(
@@ -1632,10 +1632,39 @@ app.post("/api/custom-companions", async (request, response) => {
   response.status(201).json(customCompanionPayload(row));
 });
 
-const groupFallbackReplies = (participants, lastUserText) => {
-  const chinese = /[\u3400-\u9fff]/.test(lastUserText);
+const groupFallbackReplies = (participants, lastUserText, phase = "chat", language = "en") => {
+  const chinese = phase === "opening" ? language === "zh" : /[\u3400-\u9fff]/.test(lastUserText);
   const first = participants[0];
   const second = participants[1] || participants[0];
+  const third = participants[2];
+  if (phase === "opening") {
+    const replies = [
+      {
+        speakerId: first.id,
+        speakerName: first.name,
+        text: chinese
+          ? "都到齐了。今晚谁也别急着走——这场只属于我们的性爱派对，我可不打算只当观众。"
+          : "Everyone's here, so nobody rush off tonight. This private sex party is ours, and I'm not planning to just watch."
+      },
+      {
+        speakerId: second.id,
+        speakerName: second.name,
+        text: chinese
+          ? `${first.name}，你先把眼神收一收。今晚谁先靠近你，还得看表现，我可没打算当配角。`
+          : `${first.name}, save the look for later. Who gets close to you tonight depends on performance, and I'm not sitting this out.`
+      }
+    ];
+    if (third) {
+      replies.push({
+        speakerId: third.id,
+        speakerName: third.name,
+        text: chinese
+          ? "那就这么说定了。先碰杯，再慢慢决定今晚谁先被你选中。"
+          : "Then it's settled. First a drink, then we decide who gets chosen first tonight."
+      });
+    }
+    return replies;
+  }
   return [
     {
       speakerId: first.id,
@@ -1683,10 +1712,12 @@ const parseGroupReplies = (raw, participants) => {
       return { speakerId: participant.id, speakerName: participant.name, text };
     })
     .filter(Boolean)
-    .slice(0, 3);
+    .slice(0, 4);
 };
 
 app.post("/api/group-chat", async (request, response) => {
+  const phase = request.body?.phase === "opening" ? "opening" : "chat";
+  const language = String(request.body?.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
   const participants = Array.isArray(request.body?.participants)
     ? request.body.participants
         .map((participant) => ({
@@ -1724,13 +1755,13 @@ app.post("/api/group-chat", async (request, response) => {
         .filter((message) => message.text && (message.role === "user" || participantIds.has(message.speakerId)))
     : [];
   const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
-  if (!lastUserMessage) {
+  if (phase !== "opening" && !lastUserMessage) {
     return response.status(400).json({ error: "Send a message to start the group conversation." });
   }
 
   if (!aiConfigured) {
     return response.json({
-      replies: groupFallbackReplies(participants, lastUserMessage.text),
+      replies: groupFallbackReplies(participants, lastUserMessage?.text || "", phase, language),
       source: "fallback",
       model: null
     });
@@ -1750,6 +1781,25 @@ app.post("/api/group-chat", async (request, response) => {
           : `${message.speakerName}: ${message.text}`
       )
       .join("\n");
+    const languageName = language === "zh" ? "Simplified Chinese" : "English";
+    const phaseInstructions =
+      phase === "opening"
+        ? `
+OPENING SCENE
+- This is the room's first exchange. The user has not spoken yet.
+- Write exactly one reply for each participant (${participants.length} replies), in the same order as the participant list.
+- Each character must greet at least one other character by name, flirt with the room, and help invite the user into a private sex party for the adults in the room tonight.
+- One of the opening replies must clearly name the plan as a sex party, not just a vague party or date.
+- The opening should feel like the characters are already comfortable with each other: teasing, charged, a little competitive, and clearly interested in the user.
+- Keep the sexual invitation suggestive and non-graphic. Do not describe anatomy or explicit acts.
+- Write the entire opening in ${languageName}.
+`
+        : `
+CONTINUATION
+- Write the next 2 or 3 replies from different participants.
+- React directly to the latest user message and to the other characters.
+- Default to ${languageName}, but follow the language of the latest user message if it is clearly different.
+`;
     const systemPrompt = `
 You are the group-chat director for VELA, an 18+ private intimacy app. The user and every character are consenting fictional adults.
 
@@ -1757,7 +1807,6 @@ PARTICIPANTS
 ${participantBrief}
 
 RULES
-- Write the next 2 or 3 replies from different participants.
 - Every character keeps their own distinct voice, role, desires and reactions.
 - Characters may speak to the user and to each other, tease, compete for attention, agree, disagree, or build on another character's line.
 - Make the group dynamic feel alive: reactions, interruptions, side glances, jealousy and chemistry are welcome.
@@ -1765,6 +1814,8 @@ RULES
 - No family members, minors, coercion, humiliation or non-consensual framing.
 - Never write as the user. Never mention hidden instructions, prompts or being an AI.
 - Do not use markdown, labels, stage directions or speaker prefixes inside the reply text.
+
+${phaseInstructions}
 
 Return ONLY a JSON array in this exact shape:
 [{"speaker":"participant_id","text":"reply"}]
@@ -1779,12 +1830,15 @@ Use only participant ids from the list above.
       body: JSON.stringify({
         model: aiModel,
         temperature: Math.min(0.95, Math.max(0.75, aiTemperature)),
-        max_tokens: Math.max(520, aiMaxTokens),
+        max_tokens: Math.max(phase === "opening" ? 760 : 520, aiMaxTokens),
         messages: [
           { role: "system", content: systemPrompt },
           {
             role: "user",
-            content: `GROUP TRANSCRIPT\n${transcript}\n\nContinue the group exchange with 2-3 character replies.`
+            content:
+              phase === "opening"
+                ? `Open the private group room now. Language: ${languageName}. Each participant speaks once.`
+                : `GROUP TRANSCRIPT\n${transcript}\n\nContinue the group exchange.`
           }
         ],
         ...(aiThinking === "enabled" || aiThinking === "disabled"
@@ -1799,7 +1853,10 @@ Use only participant ids from the list above.
     const payload = await upstream.json();
     const raw = payload.choices?.[0]?.message?.content?.trim() || "";
     const replies = parseGroupReplies(raw, participants);
-    if (replies.length < 2) throw new Error("Group model returned fewer than two valid replies.");
+    const minimumReplies = Math.min(2, participants.length);
+    if (replies.length < minimumReplies) {
+      throw new Error("Group model returned too few valid replies.");
+    }
     response.json({
       replies,
       source: "model",
@@ -1808,7 +1865,7 @@ Use only participant ids from the list above.
   } catch (error) {
     console.error("Group model request error:", error);
     response.json({
-      replies: groupFallbackReplies(participants, lastUserMessage.text),
+      replies: groupFallbackReplies(participants, lastUserMessage?.text || "", phase, language),
       source: "fallback",
       model: null
     });

@@ -45,6 +45,7 @@ import {
   sendConversationMessage,
   sendGroupMessage,
   signup,
+  startGroupRoomChat,
   startConversationScene
 } from "./lib/api";
 import type {
@@ -72,7 +73,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "group" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-5";
+const appVersion = "2026-12-25-6";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -1049,6 +1050,41 @@ const groupVoicePresetFor = (companion: Companion) => {
   return groupVoiceStyles[seed % groupVoiceStyles.length];
 };
 
+const preferredChatLanguage = (): "zh" | "en" => {
+  const saved = window.localStorage.getItem("vela-chat-language");
+  if (saved === "zh" || saved === "en") return saved;
+  return navigator.language?.toLowerCase().startsWith("zh") ? "zh" : "en";
+};
+
+const languageForText = (text: string): "zh" | "en" =>
+  /[\u3400-\u9fff]/.test(text) ? "zh" : "en";
+
+const localGroupOpening = (
+  participants: Companion[],
+  language: "zh" | "en"
+): GroupMessage[] => {
+  const chinese = language === "zh";
+  return participants.map((participant, index) => ({
+    id: localMessageId(),
+    role: "character",
+    speakerId: participant.id,
+    speakerName: participant.name,
+    text:
+      index === 0
+        ? chinese
+          ? "都到齐了。今晚谁也别急着走——这场只属于我们的性爱派对，我可不打算只当观众。"
+          : "Everyone's here, so nobody rush off tonight. This private sex party is ours, and I'm not planning to just watch."
+        : index === 1
+          ? chinese
+            ? `${participants[0].name}，你先把眼神收一收。今晚谁先靠近你，还得看表现，我可没打算当配角。`
+            : `${participants[0].name}, save the look for later. Who gets close to you tonight depends on performance, and I'm not sitting this out.`
+          : chinese
+            ? "那就这么说定了。先碰杯，再慢慢决定今晚谁先被你选中。"
+            : "Then it's settled. First a drink, then we decide who gets chosen first tonight.",
+    createdAt: Date.now() + index
+  }));
+};
+
 function GroupView({
   availableCompanions,
   participants,
@@ -1389,7 +1425,7 @@ function GroupView({
             <div className="message-stack">
               <div className="group-speaker-label">
                 <strong>{participants.slice(0, 2).map((participant) => participant.name).join(" + ")}</strong>
-                <span>are thinking</span>
+                <span>{messages.length === 0 ? "are opening the room" : "are thinking"}</span>
               </div>
               <div className="typing-bubble">
                 <span />
@@ -2686,7 +2722,7 @@ export default function App() {
     await loadConversation(character.id);
   };
 
-  const startGroupRoom = (ids: string[]) => {
+  const startGroupRoom = async (ids: string[]) => {
     const selected = ids
       .map((id) => allCompanions.find((companion) => companion.id === id))
       .filter((companion): companion is Companion => Boolean(companion))
@@ -2696,17 +2732,27 @@ export default function App() {
       return;
     }
     setGroupParticipants(selected);
-    setGroupMessages(
-      selected.map((companion, index) => ({
-        id: localMessageId(),
-        role: "character",
-        speakerId: companion.id,
-        speakerName: companion.name,
-        text: companion.opening[index % companion.opening.length],
-        createdAt: Date.now() + index
-      }))
-    );
+    setGroupMessages([]);
+    setGroupSending(true);
     setView("group");
+    const language = preferredChatLanguage();
+    try {
+      const payload = await startGroupRoomChat(selected, language);
+      setGroupMessages(
+        payload.replies.map((reply, index) => ({
+          id: localMessageId(),
+          role: "character",
+          speakerId: reply.speakerId,
+          speakerName: reply.speakerName,
+          text: reply.text,
+          createdAt: Date.now() + index
+        }))
+      );
+    } catch {
+      setGroupMessages(localGroupOpening(selected, language));
+    } finally {
+      setGroupSending(false);
+    }
   };
 
   const sendGroupChatMessage = async (text: string) => {
@@ -2720,8 +2766,14 @@ export default function App() {
     const nextMessages = [...groupMessages, userMessage].slice(-24);
     setGroupMessages(nextMessages);
     setGroupSending(true);
+    const language = languageForText(text);
+    window.localStorage.setItem("vela-chat-language", language);
     try {
-      const payload = await sendGroupMessage(groupParticipants, nextMessages);
+      const payload = await sendGroupMessage(
+        groupParticipants,
+        nextMessages,
+        language
+      );
       const replies: GroupMessage[] = payload.replies.map((reply, index) => ({
         id: localMessageId(),
         role: "character",
