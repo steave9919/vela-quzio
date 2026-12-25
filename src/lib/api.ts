@@ -151,7 +151,12 @@ const groupPayload = (
 });
 
 export const startGroupRoomChat = (participants: Companion[], language: "zh" | "en") =>
-  request<{ replies: GroupReply[]; source: "model" | "fallback"; model: string | null }>(
+  request<{
+    replies: GroupReply[];
+    source: "model" | "fallback";
+    model: string | null;
+    title?: string | null;
+  }>(
     "/api/group-chat",
     {
       method: "POST",
@@ -173,13 +178,14 @@ export const setGroupRoomPinned = (id: string, pinned: boolean) =>
 export const saveGroupRoom = (
   id: string | null,
   participants: Companion[],
-  messages: GroupMessage[]
+  messages: GroupMessage[],
+  title?: string
 ) =>
   request<GroupRoom>("/api/group-rooms", {
     method: "POST",
     body: JSON.stringify({
       id,
-      title: participants.map((participant) => participant.name).join(", "),
+      title: title?.trim() || participants.map((participant) => participant.name).join(", "),
       participants,
       messages
     })

@@ -80,7 +80,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "group" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-14";
+const appVersion = "2026-12-25-15";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -1158,6 +1158,19 @@ const groupReturnWelcome = (
   };
 };
 
+const defaultGroupRoomName = (participants: Companion[], language: "zh" | "en") => {
+  const names = participants.slice(0, 2).map((participant) => participant.name).join(" & ");
+  return language === "zh" ? `${names}的私密夜局` : `${names}'s After-Dark Room`;
+};
+
+const uniqueGroupRoomName = (title: string, rooms: GroupRoomSummary[]) => {
+  const used = new Set(rooms.map((room) => room.title));
+  if (!used.has(title)) return title;
+  let index = 2;
+  while (used.has(`${title} · ${index}`)) index += 1;
+  return `${title} · ${index}`;
+};
+
 const summarizeGroupRoom = (room: GroupRoom): GroupRoomSummary => ({
   id: room.id,
   title: room.title,
@@ -1172,6 +1185,7 @@ const summarizeGroupRoom = (room: GroupRoom): GroupRoomSummary => ({
 function GroupView({
   availableCompanions,
   recentRooms,
+  roomTitle,
   participants,
   messages,
   autoPlayMessageId,
@@ -1186,6 +1200,7 @@ function GroupView({
 }: {
   availableCompanions: Companion[];
   recentRooms: GroupRoomSummary[];
+  roomTitle: string;
   participants: Companion[];
   messages: GroupMessage[];
   autoPlayMessageId: string | null;
@@ -1569,8 +1584,10 @@ function GroupView({
             ))}
           </div>
           <div>
-            <strong>{participants.map((participant) => participant.name).join(", ")}</strong>
-            <span>{participants.length} characters · private group</span>
+            <strong>{roomTitle || participants.map((participant) => participant.name).join(", ")}</strong>
+            <span>
+              {participants.map((participant) => participant.name).join(", ")} · {participants.length} characters
+            </span>
           </div>
         </div>
         <button className="icon-button" onClick={leaveRoom} aria-label="End group room">
@@ -2750,6 +2767,7 @@ export default function App() {
   const [activeScene, setActiveScene] = useState<Scene | null>(null);
   const [customCompanions, setCustomCompanions] = useState<Companion[]>([]);
   const [groupRoomId, setGroupRoomId] = useState<string | null>(null);
+  const [groupRoomTitle, setGroupRoomTitle] = useState("");
   const [groupAutoPlayMessageId, setGroupAutoPlayMessageId] = useState<string | null>(null);
   const [recentGroupRooms, setRecentGroupRooms] = useState<GroupRoomSummary[]>([]);
   const [groupParticipants, setGroupParticipants] = useState<Companion[]>([]);
@@ -2969,11 +2987,12 @@ export default function App() {
   const persistGroupRoom = async (
     id: string | null,
     participants: Companion[],
-    messages: GroupMessage[]
+    messages: GroupMessage[],
+    title?: string
   ) => {
     try {
       const persistedMessages = messages.filter((message) => !message.ephemeral);
-      const room = await saveGroupRoom(id, participants, persistedMessages);
+      const room = await saveGroupRoom(id, participants, persistedMessages, title);
       setGroupRoomId(room.id);
       setRecentGroupRooms((current) => [
         summarizeGroupRoom(room),
@@ -2996,6 +3015,7 @@ export default function App() {
       return;
     }
     setGroupRoomId(null);
+    setGroupRoomTitle("");
     setGroupAutoPlayMessageId(null);
     setGroupParticipants(selected);
     setGroupMessages([]);
@@ -3003,8 +3023,10 @@ export default function App() {
     setView("group");
     const language = preferredChatLanguage();
     let openingMessages: GroupMessage[];
+    let generatedTitle = defaultGroupRoomName(selected, language);
     try {
       const payload = await startGroupRoomChat(selected, language);
+      if (payload.title?.trim()) generatedTitle = payload.title.trim();
       openingMessages = payload.replies.map((reply, index) => ({
           id: localMessageId(),
           role: "character" as const,
@@ -3016,8 +3038,10 @@ export default function App() {
     } catch {
       openingMessages = localGroupOpening(selected, language);
     }
+    const roomTitle = uniqueGroupRoomName(generatedTitle, recentGroupRooms);
+    setGroupRoomTitle(roomTitle);
     setGroupMessages(openingMessages);
-    await persistGroupRoom(null, selected, openingMessages);
+    await persistGroupRoom(null, selected, openingMessages, roomTitle);
     setGroupSending(false);
   };
 
@@ -3079,13 +3103,14 @@ export default function App() {
       ].slice(-30);
     }
     setGroupMessages(updatedMessages);
-    await persistGroupRoom(groupRoomId, groupParticipants, updatedMessages);
+    await persistGroupRoom(groupRoomId, groupParticipants, updatedMessages, groupRoomTitle);
     setGroupSending(false);
   };
 
   const leaveGroupRoom = () => {
     stopSpeaking();
     setGroupRoomId(null);
+    setGroupRoomTitle("");
     setGroupAutoPlayMessageId(null);
     setGroupParticipants([]);
     setGroupMessages([]);
@@ -3098,6 +3123,7 @@ export default function App() {
       const room = await getGroupRoom(id);
       const welcome = groupReturnWelcome(room.participants, preferredChatLanguage());
       setGroupRoomId(room.id);
+      setGroupRoomTitle(room.title);
       setGroupAutoPlayMessageId(welcome.id);
       setGroupParticipants(room.participants);
       setGroupMessages([...room.messages, welcome]);
@@ -3295,6 +3321,7 @@ export default function App() {
           <GroupView
             availableCompanions={allCompanions}
             recentRooms={recentGroupRooms}
+            roomTitle={groupRoomTitle}
             participants={groupParticipants}
             messages={groupMessages}
             autoPlayMessageId={groupAutoPlayMessageId}

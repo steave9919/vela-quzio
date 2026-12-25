@@ -11,7 +11,7 @@ const app = express();
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || "127.0.0.1";
 const baseUrl = (process.env.BASE_URL || `http://${host}:${port}`).replace(/\/$/, "");
-const appVersion = "2026-12-25-14";
+const appVersion = "2026-12-25-15";
 const aiApiKey = String(process.env.AI_API_KEY || "").trim();
 const aiConfigured = Boolean(aiApiKey);
 const aiBaseUrl = String(
@@ -1764,6 +1764,19 @@ const trimGroupOpeningLine = (text, language) => {
   return firstSentence.length > limit ? firstSentence.slice(0, limit).trim() : firstSentence;
 };
 
+const parseGeneratedGroupTitle = (raw) => {
+  const cleaned = String(raw || "")
+    .replace(/```json/gi, "")
+    .replace(/```/g, "")
+    .trim();
+  try {
+    const parsed = JSON.parse(cleaned);
+    return String(parsed?.title || "").replace(/\s+/g, " ").trim().slice(0, 64);
+  } catch {
+    return "";
+  }
+};
+
 const sanitizeGroupRoomParticipant = (participant) => ({
   id: String(participant?.id || "").slice(0, 50),
   name: String(participant?.name || "").trim().slice(0, 40),
@@ -1943,12 +1956,12 @@ app.post("/api/group-rooms", async (request, response) => {
   const createdAt = now();
   await run(
     `INSERT INTO group_rooms
-      (id, ${owner.column}, title, participants_json, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+      (id, ${owner.column}, title, participants_json, pinned, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 1, ?, ?)`,
     [
       id,
       owner.value,
-      participants.map((participant) => participant.name).join(", ").slice(0, 160),
+      String(request.body?.title || participants.map((participant) => participant.name).join(", ")).slice(0, 160),
       JSON.stringify(participants),
       createdAt,
       createdAt
@@ -2061,6 +2074,7 @@ OPENING SCENE
 - Each reply must be one sentence, concise, and must greet at least one other character by name.
 - Each reply should be flirty and make clear that tonight is a private sex party for the consenting adults in the room.
 - Do not write long introductions, monologues, backstory or stage narration. Keep every line under ${language === "zh" ? "55 Chinese characters" : "35 English words"}.
+- Create a short distinctive room name based on the character mix, chemistry and private-chat preferences. Use ${languageName}.
 - Keep the sexual invitation suggestive and non-graphic. Do not describe anatomy or explicit acts.
 - Write the entire opening in ${languageName}.
 `
@@ -2092,8 +2106,12 @@ RULES
 
 ${phaseInstructions}
 
-Return ONLY a JSON array in this exact shape:
-[{"speaker":"participant_id","text":"reply"}]
+Return ONLY this JSON shape:
+${
+  phase === "opening"
+    ? '{"title":"short room name","replies":[{"speaker":"participant_id","text":"reply"}]}'
+    : '[{"speaker":"participant_id","text":"reply"}]'
+}
 Use only participant ids from the list above.
 `;
     const upstream = await fetch(`${aiBaseUrl}/chat/completions`, {
@@ -2155,7 +2173,8 @@ Use only participant ids from the list above.
     response.json({
       replies,
       source: "model",
-      model: payload.model || aiModel
+      model: payload.model || aiModel,
+      title: phase === "opening" ? parseGeneratedGroupTitle(raw) || null : null
     });
   } catch (error) {
     console.error("Group model request error:", error);
