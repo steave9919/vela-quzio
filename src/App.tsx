@@ -50,7 +50,6 @@ import type {
   AuthState,
   Companion,
   Message,
-  PlayCircleState,
   ProfileState,
   Scene,
   ToyDirective,
@@ -70,7 +69,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-1";
+const appVersion = "2026-12-25-2";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -88,14 +87,6 @@ const initialToy: ToyState = {
   aiControl: true,
   maxIntensity: 78,
   consent: false
-};
-
-const initialPlayCircle: PlayCircleState = {
-  dolls: [
-    { id: "doll-1", name: "娇娇" },
-    { id: "doll-2", name: "连连" }
-  ],
-  activeId: "doll-1"
 };
 
 const emptyAuth: AuthState = {
@@ -529,7 +520,6 @@ function ChatView({
   messages,
   activeScene,
   toy,
-  playCircle,
   voicePreset,
   auth,
   loading,
@@ -540,7 +530,6 @@ function ChatView({
   onOpenDevice,
   onOpenMemory,
   onNotify,
-  onSelectPlayDoll,
   onVoicePresetChange,
   sending
 }: {
@@ -548,7 +537,6 @@ function ChatView({
   messages: Message[];
   activeScene: Scene | null;
   toy: ToyState;
-  playCircle: PlayCircleState;
   voicePreset: string;
   auth: AuthState;
   loading: boolean;
@@ -559,7 +547,6 @@ function ChatView({
   onOpenDevice: () => void;
   onOpenMemory: () => void;
   onNotify: (message: string) => void;
-  onSelectPlayDoll: (id: string) => void;
   onVoicePresetChange: (id: string) => void;
   sending: boolean;
 }) {
@@ -771,20 +758,6 @@ function ChatView({
                 <ChevronRight size={14} />
               </button>
             )}
-
-            <div className="play-circle-bar">
-              <span className="play-circle-label">Play circle</span>
-              {playCircle.dolls.map((doll) => (
-                <button
-                  key={doll.id}
-                  className={`play-doll-chip ${playCircle.activeId === doll.id ? "active" : ""}`}
-                  onClick={() => onSelectPlayDoll(doll.id)}
-                >
-                  <span className="play-doll-dot" />
-                  {doll.name}
-                </button>
-              ))}
-            </div>
 
             <div className="bottom-voice-row">
               <button
@@ -1043,8 +1016,6 @@ function ConnectionRing({ toy }: { toy: ToyState }) {
 function DeviceView({
   toy,
   setToy,
-  playCircle,
-  setPlayCircle,
   companion,
   notify,
   realToy,
@@ -1054,8 +1025,6 @@ function DeviceView({
 }: {
   toy: ToyState;
   setToy: React.Dispatch<React.SetStateAction<ToyState>>;
-  playCircle: PlayCircleState;
-  setPlayCircle: React.Dispatch<React.SetStateAction<PlayCircleState>>;
   companion: Companion;
   notify: (message: string) => void;
   realToy: { status: "idle" | "connecting" | "connected" | "error"; name?: string; protocolId?: string; message?: string };
@@ -1112,19 +1081,6 @@ function DeviceView({
       pattern,
       intensity: pattern === "stop" ? 0 : Math.max(12, current.intensity)
     }));
-  };
-
-  const updateDollName = (id: string, name: string) => {
-    setPlayCircle((current) => ({
-      ...current,
-      dolls: current.dolls.map((doll) => (doll.id === id ? { ...doll, name: name.slice(0, 20) } : doll))
-    }));
-  };
-
-  const setActiveDoll = (id: string) => {
-    setPlayCircle((current) => ({ ...current, activeId: id }));
-    const doll = playCircle.dolls.find((item) => item.id === id);
-    if (doll?.name) notify(`${doll.name} is now the active toy`);
   };
 
   return (
@@ -1235,39 +1191,6 @@ function DeviceView({
             <p>Control permission ends when the room closes.</p>
           </div>
           <span className="consent-chip">{toy.consent ? "Granted" : "Required"}</span>
-        </div>
-      </section>
-
-      <section className="play-circle-panel">
-        <div className="panel-heading">
-          <div>
-            <p className="eyebrow">Play circle</p>
-            <h3>Name your two toys</h3>
-          </div>
-          <span className="mini-status">Active toy</span>
-        </div>
-        <p className="hardware-intro">
-          The active toy receives AI control. Switch during chat and {companion.name} will follow the name on stage.
-        </p>
-        <div className="play-doll-editor">
-          {playCircle.dolls.map((doll) => (
-            <div
-              className={`play-doll-edit-row ${playCircle.activeId === doll.id ? "active" : ""}`}
-              key={doll.id}
-            >
-              <input
-                value={doll.name}
-                onChange={(event) => updateDollName(doll.id, event.target.value)}
-                aria-label={`Play doll ${doll.id} name`}
-              />
-              <button
-                className={`button ${playCircle.activeId === doll.id ? "button-primary" : "button-ghost"}`}
-                onClick={() => setActiveDoll(doll.id)}
-              >
-                {playCircle.activeId === doll.id ? "On stage" : "Set active"}
-              </button>
-            </div>
-          ))}
         </div>
       </section>
 
@@ -2059,10 +1982,6 @@ function Toast({ message }: { message: string }) {
 export default function App() {
   const [profile, setProfile] = useStoredState<ProfileState>("vela-profile-v2", initialProfile);
   const [toy, setToy] = useStoredState<ToyState>("vela-toy-v2", initialToy);
-  const [playCircle, setPlayCircle] = useStoredState<PlayCircleState>(
-    "vela-play-circle-v1",
-    initialPlayCircle
-  );
   const [voicePreset, setVoicePreset] = useStoredState<string>(
     "vela-voice-preset-v1",
     defaultVoicePresetId
@@ -2269,22 +2188,6 @@ export default function App() {
     setView("chat");
   };
 
-  const selectPlayDoll = (id: string) => {
-    const doll = playCircle.dolls.find((item) => item.id === id);
-    if (!doll || playCircle.activeId === id) return;
-    setPlayCircle((current) => ({ ...current, activeId: id }));
-    setMessages((current) => [
-      ...current,
-      {
-        id: localMessageId(),
-        role: "system",
-        text: `Play doll active: ${doll.name}`,
-        createdAt: Date.now()
-      }
-    ]);
-    notify(`${doll.name} is on stage`);
-  };
-
   const startRoleplay = async (character: Companion) => {
     setSelectedCompanionId(character.id);
     setView("chat");
@@ -2298,7 +2201,7 @@ export default function App() {
     setView("chat");
     try {
       await ensureConversation(companion.id, companion.opening.join("\n\n"));
-      const payload = await startConversationScene(companion, scene, playCircle);
+      const payload = await startConversationScene(companion, scene);
       applyConversation(payload);
       notify(`Scene started: ${scene.title}`);
     } catch (error) {
@@ -2339,8 +2242,7 @@ export default function App() {
         text,
         activeScene,
         toy.connected,
-        toy.aiControl,
-        playCircle
+        toy.aiControl
       );
       setMessages((current) => [
         ...current.filter((message) => message.id !== pending.id),
@@ -2440,7 +2342,6 @@ export default function App() {
             messages={messages}
             activeScene={activeScene}
             toy={toy}
-            playCircle={playCircle}
             voicePreset={voicePreset}
             auth={auth}
             loading={conversationLoading}
@@ -2454,7 +2355,6 @@ export default function App() {
             onOpenDevice={() => setView("device")}
             onOpenMemory={() => setShowMemory(true)}
             onNotify={notify}
-            onSelectPlayDoll={selectPlayDoll}
             onVoicePresetChange={setVoicePreset}
             sending={sending}
           />
@@ -2470,8 +2370,6 @@ export default function App() {
           <DeviceView
             toy={toy}
             setToy={setToy}
-            playCircle={playCircle}
-            setPlayCircle={setPlayCircle}
             companion={selectedCompanion}
             notify={notify}
             realToy={realToy}

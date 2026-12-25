@@ -11,7 +11,7 @@ const app = express();
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || "127.0.0.1";
 const baseUrl = (process.env.BASE_URL || `http://${host}:${port}`).replace(/\/$/, "");
-const appVersion = "2026-12-25-1";
+const appVersion = "2026-12-25-2";
 const aiApiKey = String(process.env.AI_API_KEY || "").trim();
 const aiConfigured = Boolean(aiApiKey);
 const aiBaseUrl = String(
@@ -1671,18 +1671,6 @@ app.post("/api/conversations/:companionId/scene", async (request, response) => {
   if (!conversation) return response.status(404).json({ error: "Conversation not found." });
   const scene = request.body?.scene;
   const companion = request.body?.companion || {};
-  const requestedDolls = Array.isArray(request.body?.playCircle?.dolls)
-    ? request.body.playCircle.dolls
-        .map((doll) => ({
-          id: String(doll?.id || "").slice(0, 40),
-          name: String(doll?.name || "").trim().slice(0, 20)
-        }))
-        .filter((doll) => doll.id && doll.name)
-        .slice(0, 2)
-    : [];
-  const activeDoll =
-    requestedDolls.find((doll) => doll.id === request.body?.playCircle?.activeId) || requestedDolls[0];
-  const otherDoll = requestedDolls.find((doll) => doll.id !== activeDoll?.id);
   const fallbackOpening = String(request.body?.opening || "").trim().slice(0, 4000);
   if (!scene?.id || !scene?.title) return response.status(400).json({ error: "Invalid scene." });
   await run("UPDATE conversations SET scene_id = ?, updated_at = ? WHERE id = ?", [
@@ -1730,8 +1718,6 @@ SCENE
 - Scene subtitle: ${scene.subtitle || ""}.
 - Scene mood: ${scene.mood || ""}.
 - Scene direction: ${scene.prompt || ""}.
-- Active play doll: ${activeDoll?.name || "none"}. Other doll: ${otherDoll?.name || "none"}.
-- The companion may acknowledge the active doll, show jealousy toward the other, or invite a switch of attention. Keep it non-graphic and never depict a step-by-step sex act.
 
 WHAT THIS MESSAGE MUST DO
 - Continue from the most recent conversation and the user's established style. Do not repeat a canned scene opener.
@@ -1814,18 +1800,6 @@ app.post("/api/conversations/:companionId/messages", async (request, response) =
   const scene = request.body?.scene || null;
   const toyConnected = Boolean(request.body?.toyConnected);
   const aiControl = Boolean(request.body?.aiControl);
-  const requestedDolls = Array.isArray(request.body?.playCircle?.dolls)
-    ? request.body.playCircle.dolls
-        .map((doll) => ({
-          id: String(doll?.id || "").slice(0, 40),
-          name: String(doll?.name || "").trim().slice(0, 20)
-        }))
-        .filter((doll) => doll.id && doll.name)
-        .slice(0, 2)
-    : [];
-  const activeDoll =
-    requestedDolls.find((doll) => doll.id === request.body?.playCircle?.activeId) || requestedDolls[0];
-  const otherDoll = requestedDolls.find((doll) => doll.id !== activeDoll?.id);
 
   const userMessage = await insertMessage(conversation.id, "user", text);
   const history = await listMessages(conversation.id, 18);
@@ -1878,16 +1852,6 @@ ${scene ? `- Current shared setting: ${scene.title} — ${scene.subtitle}.` : "-
     ? "A private photo is being attached to this reply. Acknowledge it naturally in one short line, but do not describe explicit nudity or sex acts."
     : "No photo is attached to this reply."
 }
-
-PLAY CIRCLE
-${
-  activeDoll
-    ? `- Active toy/doll: ${activeDoll.name}. ${otherDoll ? `Other doll: ${otherDoll.name}.` : "No other doll is currently named."}`
-    : "- No named play dolls are active."
-}
-- ${companion.name || "The companion"} is the companion, not one of the user's toys. You may tease the user about the active doll, show jealousy toward the other doll, or invite a switch of attention. Keep the competition verbal and emotionally charged.
-- If a toy directive is appropriate, it applies only to the active toy. Do not claim both toys are physically connected at once.
-- Never write a step-by-step sex act or graphic detail. Keep multi-doll play at the level of anticipation, teasing, rotation and implication.
 
 HOW TO TALK
 ${chatGuidanceFor(text, Boolean(photoAttachment))}

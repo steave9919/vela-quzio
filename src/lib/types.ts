@@ -56,16 +56,6 @@ export type ToyState = {
   consent: boolean;
 };
 
-export type PlayDoll = {
-  id: string;
-  name: string;
-};
-
-export type PlayCircleState = {
-  dolls: PlayDoll[];
-  activeId: string;
-};
-
 export type ProfileState = {
   ageVerified: boolean;
   displayName: string;

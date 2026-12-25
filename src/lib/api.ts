@@ -4,7 +4,6 @@ import type {
   Companion,
   ConversationPayload,
   Message,
-  PlayCircleState,
   Scene,
   SendMessageResponse
 } from "./types";
@@ -104,8 +103,7 @@ export const sendConversationMessage = (
   text: string,
   scene: Scene | null,
   toyConnected: boolean,
-  aiControl: boolean,
-  playCircle: PlayCircleState
+  aiControl: boolean
 ) =>
   request<SendMessageResponse>(`/api/conversations/${encodeURIComponent(companion.id)}/messages`, {
     method: "POST",
@@ -114,7 +112,6 @@ export const sendConversationMessage = (
       scene,
       toyConnected,
       aiControl,
-      playCircle,
       companion: {
         id: companion.id,
         name: companion.name,
@@ -131,15 +128,13 @@ export const sendConversationMessage = (
 
 export const startConversationScene = (
   companion: Companion,
-  scene: Scene,
-  playCircle: PlayCircleState
+  scene: Scene
 ) =>
   request<ConversationPayload>(`/api/conversations/${encodeURIComponent(companion.id)}/scene`, {
     method: "POST",
     body: JSON.stringify({
       scene,
       opening: companion.opening.join("\n\n"),
-      playCircle,
       companion: {
         id: companion.id,
         name: companion.name,
