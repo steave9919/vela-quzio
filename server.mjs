@@ -759,6 +759,11 @@ const isDirectSexualQuestion = (text) =>
     text
   );
 
+const isMoanRequest = (text) =>
+  /(叫床|呻吟|娇喘|浪叫|喘给我听|喘几声|喘一下|叫给我听|发出.*声音|别说话.*叫|不要说废话.*叫|嗯啊|啊.*轻点|moan for me|moan|let me hear you|breathe for me|sound for me|stop talking.*moan)/i.test(
+    text
+  );
+
 const isAddressRequest = (text) =>
   /(喊我|叫我|称呼我|叫一声|叫我名字|call me|say my name)/i.test(text);
 
@@ -805,6 +810,14 @@ const localSexualReply = (text, userAlias = "") => {
   return `Yes. You can't ask me something like that and expect me to stay composed.\n\nCome closer and I'll tell you exactly what it does to me.`;
 };
 
+const localMoanReply = (text, userAlias = "") => {
+  const chinese = /[\u3400-\u9fff]/.test(text);
+  const address = userAlias ? `${userAlias}…` : "";
+  return chinese
+    ? `${address}嗯……啊……别、别停……哈……\n\n再近一点……我有点忍不住了……`
+    : `${address} Mmh… ah… don't stop… hah…\n\nCloser… I'm barely holding it together…`;
+};
+
 const privatePhotoFor = (companion, history) => {
   const photos = privatePhotoCatalog[companion?.id] || [];
   if (photos.length === 0) return null;
@@ -823,6 +836,7 @@ const chatGuidanceFor = (text, photoAvailable = false) => {
       text
     );
   const asksDirectBodyQuestion = isDirectSexualQuestion(text);
+  const wantsMoan = isMoanRequest(text);
   const wantsAddress = isAddressRequest(text);
   const wantsPhoto = isPhotoRequest(text);
   const wantsInitiation =
@@ -871,6 +885,16 @@ const chatGuidanceFor = (text, photoAvailable = false) => {
     );
     lines.push(
       "After using the name, keep the moment moving with one intimate line or one small move. Do not fall back to a generic greeting."
+    );
+  } else if (wantsMoan) {
+    lines.push(
+      "The user wants sexual vocalization, not explanation. Answer primarily with short breathy moans, gasps, trembling syllables and broken phrases. Use natural onomatopoeia such as 嗯…啊…哈… or mmh… ah… hah… where appropriate."
+    );
+    lines.push(
+      "Keep it to 2-5 very short lines. Do not open with filler, do not ask what they want, do not explain the mood, and do not turn it into a speech. The reply should sound like someone losing composure in the moment."
+    );
+    lines.push(
+      "Keep the vocalization non-graphic: breath, pitch, urgency and broken words rather than anatomical detail."
     );
   } else if (asksDirectBodyQuestion) {
     lines.push(
@@ -1044,6 +1068,10 @@ const englishVoicePresets = {
 };
 
 const softChinese = (text) => text.replace(/\s+/g, " ").trim();
+const isMoanLikeTtsText = (text) =>
+  /(?:嗯|啊|哈)[\s…，,.!?]*(?:嗯|啊|哈)|mmh+|ahh+|hah+|don't stop|don’t stop/i.test(
+    String(text || "")
+  );
 const escapeSsml = (text) =>
   text
     .replace(/&/g, "&amp;")
@@ -1267,7 +1295,8 @@ app.get("/api/tts", async (request, response) => {
 
   const isChinese = /[\u3400-\u9fff]/.test(text);
   const character = String(request.query.character || "");
-  const styleId = String(request.query.style || "peach-sweet");
+  const requestedStyleId = String(request.query.style || "peach-sweet");
+  const styleId = isMoanLikeTtsText(text) ? "nightshade-seduction" : requestedStyleId;
   const isMaleCharacter = /(soren|adrian|kai|male|先生|男声)/i.test(character);
   const spokenText = isChinese ? softChinese(text) : text;
   const cacheKey = crypto
@@ -1678,6 +1707,19 @@ const groupFallbackReplies = (participants, lastUserText, phase = "chat", langua
   const first = participants[0];
   const second = participants[1] || participants[0];
   const third = participants[2];
+  if (phase !== "opening" && isMoanRequest(lastUserText)) {
+    return participants.slice(0, 2).map((participant, index) => ({
+      speakerId: participant.id,
+      speakerName: participant.name,
+      text: chinese
+        ? index === 0
+          ? "嗯……啊……别停……哈……"
+          : "哈……我、我也忍不住了……再近一点……"
+        : index === 0
+          ? "Mmh… ah… don't stop… hah…"
+          : "Hah… I can't hold it together either… closer…"
+    }));
+  }
   if (phase === "opening") {
     const replies = [
       {
@@ -2083,6 +2125,11 @@ CONTINUATION
 - Write the next 2 or 3 replies from different participants.
 - React directly to the latest user message and to the other characters.
 - Default to ${languageName}, but follow the language of the latest user message if it is clearly different.
+${
+  isMoanRequest(lastUserMessage?.text || "")
+    ? `- The latest user request is for sexual vocalization. Reply mostly with short breathy moans, gasps, trembling syllables and broken phrases. Keep each reply to 1-3 very short lines. No filler, no explanations, no questions, no speeches about the mood.`
+    : ""
+}
 `;
     const systemPrompt = `
 You are the group-chat director for VELA, an 18+ private intimacy app. The user and every character are consenting fictional adults.
@@ -2474,14 +2521,17 @@ ${
   }
 
   if (reply && isModelRefusal(reply)) {
-    if (isDirectSexualQuestion(text)) reply = localSexualReply(text, userAlias);
+    if (isMoanRequest(text)) reply = localMoanReply(text, userAlias);
+    else if (isDirectSexualQuestion(text)) reply = localSexualReply(text, userAlias);
     else if (isAddressRequest(text)) reply = fallbackReply(companion, text, userAlias);
     replySource = "fallback";
   }
   if (!reply) {
-    reply = isDirectSexualQuestion(text)
-      ? localSexualReply(text, userAlias)
-      : fallbackReply(companion, text, userAlias);
+    reply = isMoanRequest(text)
+      ? localMoanReply(text, userAlias)
+      : isDirectSexualQuestion(text)
+        ? localSexualReply(text, userAlias)
+        : fallbackReply(companion, text, userAlias);
     replySource = "fallback";
   }
   const companionMessage = await insertMessage(
