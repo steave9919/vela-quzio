@@ -3287,20 +3287,33 @@ h3 {
 
 .group-recent-room {
   width: 100%;
-  padding: 10px 11px;
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: 1fr auto;
   align-items: center;
-  gap: 11px;
-  text-align: left;
   border: 1px solid rgba(255, 255, 255, 0.065);
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.025);
+  overflow: hidden;
 }
 
 .group-recent-room:hover {
   border-color: rgba(226, 166, 170, 0.2);
   background: rgba(226, 166, 170, 0.04);
+}
+
+.group-recent-room.pinned {
+  border-color: rgba(226, 166, 170, 0.16);
+}
+
+.group-recent-open {
+  min-width: 0;
+  padding: 10px 11px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 11px;
+  text-align: left;
+  background: transparent;
 }
 
 .group-recent-avatars {
@@ -3338,11 +3351,27 @@ h3 {
 }
 
 .group-recent-meta {
+  padding-right: 9px;
   display: flex;
   align-items: center;
   gap: 6px;
   color: #706873;
   font-size: 8px;
+}
+
+.group-room-pin {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #766d79;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.group-room-pin.active {
+  color: #e7b7c0;
+  background: rgba(226, 166, 170, 0.12);
 }
 
 .group-cast-grid {

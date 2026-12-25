@@ -17,6 +17,7 @@ import {
   Mail,
   MessageCircle,
   Mic,
+  Pin,
   Play,
   Plus,
   Radio,
@@ -47,6 +48,7 @@ import {
   sendConversationMessage,
   sendGroupMessage,
   saveGroupRoom,
+  setGroupRoomPinned,
   signup,
   startGroupRoomChat,
   startConversationScene
@@ -78,7 +80,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "group" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-11";
+const appVersion = "2026-12-25-12";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -685,7 +687,6 @@ function ChatView({
       setListening(false);
       return;
     }
-    interruptVoice();
     const recognizer = createSpeechRecognizer(
       (text) => {
         setInterim("");
@@ -886,16 +887,8 @@ function ChatView({
               <textarea
                 rows={1}
                 value={draft}
-                onFocus={() => interruptVoice()}
-                onChange={(event) => {
-                  interruptVoice();
-                  setDraft(event.target.value);
-                }}
-                onCompositionStart={() => interruptVoice()}
+                onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key.length === 1 || event.key === "Backspace" || event.key === "Delete") {
-                    interruptVoice();
-                  }
                   if (event.key === "Enter" && !event.shiftKey) {
                     event.preventDefault();
                     void submit(draft);
@@ -1120,15 +1113,15 @@ const localGroupOpening = (
     text:
       index === 0
         ? chinese
-          ? "都到齐了。今晚谁也别急着走——这场只属于我们的性爱派对，我可不打算只当观众。"
-          : "Everyone's here, so nobody rush off tonight. This private sex party is ours, and I'm not planning to just watch."
+          ? "都到齐了。今晚这场只属于我们的性爱派对，谁都不许早退。"
+          : "Everyone's here. This private sex party is ours, and nobody's leaving early."
         : index === 1
           ? chinese
-            ? `${participants[0].name}，你先把眼神收一收。今晚谁先靠近你，还得看表现，我可没打算当配角。`
-            : `${participants[0].name}, save the look for later. Who gets close to you tonight depends on performance, and I'm not sitting this out.`
+            ? `${participants[0].name}，眼神收一收。今晚先靠近谁，看表现。`
+            : `${participants[0].name}, save the look. Who gets close tonight depends on performance.`
           : chinese
-            ? "那就这么说定了。先碰杯，再慢慢决定今晚谁先被你选中。"
-            : "Then it's settled. First a drink, then we decide who gets chosen first tonight.",
+            ? "那就定了。先碰杯，再选人。"
+            : "Settled. First a drink, then we choose.",
     createdAt: Date.now() + index
   }));
 };
@@ -1136,6 +1129,7 @@ const localGroupOpening = (
 const summarizeGroupRoom = (room: GroupRoom): GroupRoomSummary => ({
   id: room.id,
   title: room.title,
+  pinned: room.pinned,
   participants: room.participants,
   lastMessage: [...room.messages].reverse().find((message) => message.text)?.text || "",
   messageCount: room.messages.length,
@@ -1151,6 +1145,7 @@ function GroupView({
   sending,
   onStart,
   onOpenRoom,
+  onTogglePin,
   onSend,
   onLeave,
   onNotify
@@ -1162,6 +1157,7 @@ function GroupView({
   sending: boolean;
   onStart: (ids: string[]) => void;
   onOpenRoom: (id: string) => Promise<void>;
+  onTogglePin: (id: string, pinned: boolean) => Promise<void>;
   onSend: (text: string) => Promise<void>;
   onLeave: () => void;
   onNotify: (message: string) => void;
@@ -1181,6 +1177,8 @@ function GroupView({
   const voiceRunRef = useRef(0);
   const roomActive = participants.length >= 2;
   const participantKey = participants.map((participant) => participant.id).join(",");
+  const pinnedRooms = recentRooms.filter((room) => room.pinned);
+  const unpinnedRooms = recentRooms.filter((room) => !room.pinned);
 
   useEffect(() => {
     if (!roomActive) return;
@@ -1340,7 +1338,6 @@ function GroupView({
       setListening(false);
       return;
     }
-    interruptVoicePlayback();
     const recognizer = createSpeechRecognizer(
       (text) => {
         setInterim("");
@@ -1368,6 +1365,54 @@ function GroupView({
       onNotify("Could not start the microphone.");
     }
   };
+
+  const leaveRoom = () => {
+    interruptVoicePlayback();
+    onLeave();
+  };
+
+  const renderRoomSection = (eyebrow: string, title: string, rooms: GroupRoomSummary[]) =>
+    rooms.length > 0 ? (
+      <section className="group-recent-panel">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">{eyebrow}</p>
+            <h3>{title}</h3>
+          </div>
+          <span className="mini-status">{rooms.length}</span>
+        </div>
+        <div className="group-recent-list">
+          {rooms.map((room) => (
+            <div className={`group-recent-room ${room.pinned ? "pinned" : ""}`} key={room.id}>
+              <button
+                className="group-recent-open"
+                onClick={() => void onOpenRoom(room.id)}
+              >
+                <span className="group-recent-avatars">
+                  {room.participants.slice(0, 3).map((participant) => (
+                    <Avatar key={participant.id} companion={participant} size="small" />
+                  ))}
+                </span>
+                <span className="group-recent-copy">
+                  <strong>{room.title}</strong>
+                  <small>{room.lastMessage || "Open the room to continue."}</small>
+                </span>
+              </button>
+              <span className="group-recent-meta">
+                {formatTime(room.updatedAt)}
+                <button
+                  className={`group-room-pin ${room.pinned ? "active" : ""}`}
+                  onClick={() => void onTogglePin(room.id, !room.pinned)}
+                  aria-label={room.pinned ? `Unpin ${room.title}` : `Pin ${room.title}`}
+                >
+                  <Pin size={13} fill={room.pinned ? "currentColor" : "none"} />
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+    ) : null;
 
   if (!roomActive) {
     return (
@@ -1408,40 +1453,12 @@ function GroupView({
           </button>
         </div>
 
-        {recentRooms.length > 0 ? (
-          <section className="group-recent-panel">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Saved rooms</p>
-                <h3>Continue where you left off</h3>
-              </div>
-              <span className="mini-status">{recentRooms.length}</span>
-            </div>
-            <div className="group-recent-list">
-              {recentRooms.map((room) => (
-                <button
-                  className="group-recent-room"
-                  key={room.id}
-                  onClick={() => void onOpenRoom(room.id)}
-                >
-                  <span className="group-recent-avatars">
-                    {room.participants.slice(0, 3).map((participant) => (
-                      <Avatar key={participant.id} companion={participant} size="small" />
-                    ))}
-                  </span>
-                  <span className="group-recent-copy">
-                    <strong>{room.title}</strong>
-                    <small>{room.lastMessage || "Open the room to continue."}</small>
-                  </span>
-                  <span className="group-recent-meta">
-                    {formatTime(room.updatedAt)}
-                    <ChevronRight size={15} />
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-        ) : null}
+        {renderRoomSection("Pinned rooms", "Always within reach", pinnedRooms)}
+        {renderRoomSection(
+          pinnedRooms.length ? "Other group rooms" : "Group rooms",
+          "Keep several rooms going",
+          unpinnedRooms
+        )}
 
         <div className="group-cast-grid">
           {availableCompanions.map((companion) => {
@@ -1475,7 +1492,7 @@ function GroupView({
   return (
     <div className="group-room-page">
       <header className="group-room-header">
-        <button className="icon-button" onClick={onLeave} aria-label="Leave group room">
+        <button className="icon-button" onClick={leaveRoom} aria-label="Leave group room">
           <ArrowLeft size={20} />
         </button>
         <div className="group-room-title">
@@ -1489,7 +1506,7 @@ function GroupView({
             <span>{participants.length} characters · private group</span>
           </div>
         </div>
-        <button className="icon-button" onClick={onLeave} aria-label="End group room">
+        <button className="icon-button" onClick={leaveRoom} aria-label="End group room">
           <X size={19} />
         </button>
       </header>
@@ -1628,17 +1645,8 @@ function GroupView({
           <textarea
             rows={1}
             value={draft}
-            onPointerDown={() => interruptVoicePlayback()}
-            onFocus={() => interruptVoicePlayback()}
-            onChange={(event) => {
-              interruptVoicePlayback();
-              setDraft(event.target.value);
-            }}
-            onCompositionStart={() => interruptVoicePlayback()}
+            onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key.length === 1 || event.key === "Backspace" || event.key === "Delete") {
-                interruptVoicePlayback();
-              }
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
                 submit(draft);
@@ -2848,9 +2856,26 @@ export default function App() {
     () => () => {
       realToyAdapterRef.current?.stop().catch(() => undefined);
       realToyAdapterRef.current?.disconnect();
+      stopSpeaking();
     },
     []
   );
+
+  useEffect(() => {
+    if (view !== "chat" && view !== "group") stopSpeaking();
+  }, [view]);
+
+  useEffect(() => {
+    const stopWhenHidden = () => {
+      if (document.hidden) stopSpeaking();
+    };
+    document.addEventListener("visibilitychange", stopWhenHidden);
+    window.addEventListener("pagehide", stopSpeaking);
+    return () => {
+      document.removeEventListener("visibilitychange", stopWhenHidden);
+      window.removeEventListener("pagehide", stopSpeaking);
+    };
+  }, []);
 
   const acceptAge = () => {
     setProfile((current) => ({ ...current, ageVerified: true }));
@@ -2989,6 +3014,7 @@ export default function App() {
   };
 
   const leaveGroupRoom = () => {
+    stopSpeaking();
     setGroupRoomId(null);
     setGroupParticipants([]);
     setGroupMessages([]);
@@ -3006,6 +3032,20 @@ export default function App() {
       setView("group");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not open this group room.");
+    }
+  };
+
+  const toggleGroupRoomPin = async (id: string, pinned: boolean) => {
+    try {
+      const room = await setGroupRoomPinned(id, pinned);
+      const summary = summarizeGroupRoom(room);
+      setRecentGroupRooms((current) =>
+        [summary, ...current.filter((item) => item.id !== room.id)].sort(
+          (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt
+        )
+      );
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not update the pinned room.");
     }
   };
 
@@ -3187,6 +3227,7 @@ export default function App() {
             sending={groupSending}
             onStart={startGroupRoom}
             onOpenRoom={openSavedGroupRoom}
+            onTogglePin={toggleGroupRoomPin}
             onSend={sendGroupChatMessage}
             onLeave={leaveGroupRoom}
             onNotify={notify}

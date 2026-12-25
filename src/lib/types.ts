@@ -58,6 +58,7 @@ export type GroupReply = {
 export type GroupRoom = {
   id: string;
   title: string;
+  pinned: boolean;
   participants: Companion[];
   messages: GroupMessage[];
   createdAt: number;
@@ -67,6 +68,7 @@ export type GroupRoom = {
 export type GroupRoomSummary = {
   id: string;
   title: string;
+  pinned: boolean;
   participants: Companion[];
   lastMessage: string;
   messageCount: number;

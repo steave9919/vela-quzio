@@ -11,7 +11,7 @@ const app = express();
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || "127.0.0.1";
 const baseUrl = (process.env.BASE_URL || `http://${host}:${port}`).replace(/\/$/, "");
-const appVersion = "2026-12-25-11";
+const appVersion = "2026-12-25-12";
 const aiApiKey = String(process.env.AI_API_KEY || "").trim();
 const aiConfigured = Boolean(aiApiKey);
 const aiBaseUrl = String(
@@ -152,6 +152,7 @@ const schema = `
     guest_id TEXT REFERENCES guests(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
     participants_json TEXT NOT NULL,
+    pinned INTEGER NOT NULL DEFAULT 0,
     created_at BIGINT NOT NULL,
     updated_at BIGINT NOT NULL,
     CHECK ((user_id IS NOT NULL AND guest_id IS NULL) OR (user_id IS NULL AND guest_id IS NOT NULL))
@@ -192,6 +193,15 @@ try {
   const message = String(error?.message || error);
   if (!/duplicate column|already exists/i.test(message)) {
     console.warn("Message image migration skipped:", message);
+  }
+}
+
+try {
+  await run("ALTER TABLE group_rooms ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0");
+} catch (error) {
+  const message = String(error?.message || error);
+  if (!/duplicate column|already exists/i.test(message)) {
+    console.warn("Group room pin migration skipped:", message);
   }
 }
 
@@ -1674,15 +1684,15 @@ const groupFallbackReplies = (participants, lastUserText, phase = "chat", langua
         speakerId: first.id,
         speakerName: first.name,
         text: chinese
-          ? "都到齐了。今晚谁也别急着走——这场只属于我们的性爱派对，我可不打算只当观众。"
-          : "Everyone's here, so nobody rush off tonight. This private sex party is ours, and I'm not planning to just watch."
+          ? "都到齐了。今晚这场只属于我们的性爱派对，谁都不许早退。"
+          : "Everyone's here. This private sex party is ours, and nobody's leaving early."
       },
       {
         speakerId: second.id,
         speakerName: second.name,
         text: chinese
-          ? `${first.name}，你先把眼神收一收。今晚谁先靠近你，还得看表现，我可没打算当配角。`
-          : `${first.name}, save the look for later. Who gets close to you tonight depends on performance, and I'm not sitting this out.`
+          ? `${first.name}，眼神收一收。今晚先靠近谁，看表现。`
+          : `${first.name}, save the look. Who gets close tonight depends on performance.`
       }
     ];
     if (third) {
@@ -1690,8 +1700,8 @@ const groupFallbackReplies = (participants, lastUserText, phase = "chat", langua
         speakerId: third.id,
         speakerName: third.name,
         text: chinese
-          ? "那就这么说定了。先碰杯，再慢慢决定今晚谁先被你选中。"
-          : "Then it's settled. First a drink, then we decide who gets chosen first tonight."
+          ? "那就定了。先碰杯，再选人。"
+          : "Settled. First a drink, then we choose."
       });
     }
     return replies;
@@ -1746,6 +1756,14 @@ const parseGroupReplies = (raw, participants) => {
     .slice(0, 4);
 };
 
+const trimGroupOpeningLine = (text, language) => {
+  const cleaned = String(text || "").trim();
+  if (!cleaned) return "";
+  const firstSentence = cleaned.match(/^.*?[。！？.!?](?:\s|$)/)?.[0]?.trim() || cleaned;
+  const limit = language === "zh" ? 90 : 180;
+  return firstSentence.length > limit ? firstSentence.slice(0, limit).trim() : firstSentence;
+};
+
 const sanitizeGroupRoomParticipant = (participant) => ({
   id: String(participant?.id || "").slice(0, 50),
   name: String(participant?.name || "").trim().slice(0, 40),
@@ -1773,6 +1791,7 @@ const sanitizeGroupRoomParticipant = (participant) => ({
 const groupRoomPayload = async (room) => ({
   id: room.id,
   title: room.title,
+  pinned: Boolean(Number(room.pinned || 0)),
   participants: JSON.parse(room.participants_json),
   messages: (await all(
     "SELECT * FROM group_messages WHERE room_id = ? ORDER BY created_at ASC",
@@ -1794,7 +1813,7 @@ app.get("/api/group-rooms", async (request, response) => {
   if (identity.type === "anonymous") return response.json([]);
   const owner = ownerWhere(identity);
   const rooms = await all(
-    `SELECT * FROM group_rooms WHERE ${owner.column} = ? ORDER BY updated_at DESC LIMIT 30`,
+    `SELECT * FROM group_rooms WHERE ${owner.column} = ? ORDER BY pinned DESC, updated_at DESC LIMIT 50`,
     [owner.value]
   );
   const summaries = [];
@@ -1809,6 +1828,7 @@ app.get("/api/group-rooms", async (request, response) => {
     summaries.push({
       id: room.id,
       title: room.title,
+      pinned: Boolean(Number(room.pinned || 0)),
       participants: JSON.parse(room.participants_json),
       lastMessage: lastMessage?.text || "",
       messageCount: Number(countRow?.count || 0),
@@ -1831,6 +1851,26 @@ app.get("/api/group-rooms/:id", async (request, response) => {
   );
   if (!room) return response.status(404).json({ error: "Group room not found." });
   response.json(await groupRoomPayload(room));
+});
+
+app.patch("/api/group-rooms/:id/pin", async (request, response) => {
+  const identity = await getIdentity(request, response, false);
+  if (identity.type === "anonymous") {
+    return response.status(404).json({ error: "Group room not found." });
+  }
+  const owner = ownerWhere(identity);
+  const room = await get(
+    `SELECT * FROM group_rooms WHERE id = ? AND ${owner.column} = ? LIMIT 1`,
+    [request.params.id, owner.value]
+  );
+  if (!room) return response.status(404).json({ error: "Group room not found." });
+  await run("UPDATE group_rooms SET pinned = ?, updated_at = ? WHERE id = ?", [
+    request.body?.pinned ? 1 : 0,
+    now(),
+    room.id
+  ]);
+  const updated = await get("SELECT * FROM group_rooms WHERE id = ? LIMIT 1", [room.id]);
+  response.json(await groupRoomPayload(updated));
 });
 
 app.post("/api/group-rooms", async (request, response) => {
@@ -2017,10 +2057,10 @@ app.post("/api/group-chat", async (request, response) => {
         ? `
 OPENING SCENE
 - This is the room's first exchange. The user has not spoken yet.
-- Write exactly one reply for each participant (${participants.length} replies), in the same order as the participant list.
-- Each character must greet at least one other character by name, flirt with the room, and help invite the user into a private sex party for the adults in the room tonight.
-- One of the opening replies must clearly name the plan as a sex party, not just a vague party or date.
-- The opening should feel like the characters are already comfortable with each other: teasing, charged, a little competitive, and clearly interested in the user.
+- Write exactly one short reply for each participant (${participants.length} replies), in the same order as the participant list.
+- Each reply must be one sentence, concise, and must greet at least one other character by name.
+- Each reply should be flirty and make clear that tonight is a private sex party for the consenting adults in the room.
+- Do not write long introductions, monologues, backstory or stage narration. Keep every line under ${language === "zh" ? "55 Chinese characters" : "35 English words"}.
 - Keep the sexual invitation suggestive and non-graphic. Do not describe anatomy or explicit acts.
 - Write the entire opening in ${languageName}.
 `
@@ -2065,7 +2105,7 @@ Use only participant ids from the list above.
       body: JSON.stringify({
         model: aiModel,
         temperature: Math.min(0.95, Math.max(0.75, aiTemperature)),
-        max_tokens: Math.max(phase === "opening" ? 760 : 520, aiMaxTokens),
+        max_tokens: Math.max(phase === "opening" ? 460 : 520, aiMaxTokens),
         messages: [
           { role: "system", content: systemPrompt },
           {
@@ -2087,7 +2127,13 @@ Use only participant ids from the list above.
     }
     const payload = await upstream.json();
     const raw = payload.choices?.[0]?.message?.content?.trim() || "";
-    const replies = parseGroupReplies(raw, participants);
+    const replies = parseGroupReplies(raw, participants).map((reply) => ({
+      ...reply,
+      text:
+        phase === "opening"
+          ? trimGroupOpeningLine(reply.text, language)
+          : reply.text
+    }));
     const minimumReplies = Math.min(2, participants.length);
     if (replies.length < minimumReplies) {
       throw new Error("Group model returned too few valid replies.");

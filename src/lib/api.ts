@@ -164,6 +164,12 @@ export const getGroupRooms = () => request<GroupRoomSummary[]>("/api/group-rooms
 export const getGroupRoom = (id: string) =>
   request<GroupRoom>(`/api/group-rooms/${encodeURIComponent(id)}`);
 
+export const setGroupRoomPinned = (id: string, pinned: boolean) =>
+  request<GroupRoom>(`/api/group-rooms/${encodeURIComponent(id)}/pin`, {
+    method: "PATCH",
+    body: JSON.stringify({ pinned })
+  });
+
 export const saveGroupRoom = (
   id: string | null,
   participants: Companion[],
