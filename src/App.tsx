@@ -73,7 +73,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "group" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-7";
+const appVersion = "2026-12-25-8";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -1032,7 +1032,17 @@ const groupSuggestions = [
   "Team up on me."
 ];
 
-const groupVoicePresetFor = (_companion: Companion) => "nightshade-seduction";
+const groupVoiceStyles = [
+  "nightshade-seduction",
+  "peach-sweet",
+  "sultry-lazy",
+  "scarlet-mature"
+];
+
+const groupVoicePresetFor = (companion: Companion, participants: Companion[]) => {
+  const index = participants.findIndex((participant) => participant.id === companion.id);
+  return groupVoiceStyles[Math.max(0, index) % groupVoiceStyles.length];
+};
 
 const preferredChatLanguage = (): "zh" | "en" => {
   const saved = window.localStorage.getItem("vela-chat-language");
@@ -1151,7 +1161,7 @@ function GroupView({
         await speakCompanionTextAndWait(
           message.text,
           speaker,
-          groupVoicePresetFor(speaker)
+          groupVoicePresetFor(speaker, participants)
         );
       });
     });
@@ -1191,7 +1201,7 @@ function GroupView({
     }
     voiceRunRef.current += 1;
     stopSpeaking();
-    speakCompanionText(message.text, speaker, groupVoicePresetFor(speaker));
+    speakCompanionText(message.text, speaker, groupVoicePresetFor(speaker, participants));
   };
 
   const toggleVoice = () => {
@@ -1217,7 +1227,11 @@ function GroupView({
         const run = voiceRunRef.current;
         voiceQueueRef.current = voiceQueueRef.current.then(async () => {
           if (run !== voiceRunRef.current) return;
-          await speakCompanionTextAndWait(latest.text, speaker, groupVoicePresetFor(speaker));
+          await speakCompanionTextAndWait(
+            latest.text,
+            speaker,
+            groupVoicePresetFor(speaker, participants)
+          );
         });
       }
     } else {
@@ -1434,7 +1448,7 @@ function GroupView({
             <small>Auto-play each character</small>
           </button>
           <span className="group-voice-note">
-            Default style: Nightshade · seductive · tap Voice to replay
+            Different voice per character · first is Nightshade, second is Sweet
           </span>
         </div>
 
