@@ -80,7 +80,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "group" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-13";
+const appVersion = "2026-12-25-14";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -1126,6 +1126,38 @@ const localGroupOpening = (
   }));
 };
 
+const groupReturnWelcome = (
+  participants: Companion[],
+  language: "zh" | "en"
+): GroupMessage => {
+  const speaker = participants[0];
+  const chinese = language === "zh";
+  const text = /mira/i.test(speaker.id)
+    ? chinese
+      ? "你回来了。刚才那点节奏我还留着，坐下吧。"
+      : "You're back. I kept that rhythm going. Sit with me."
+    : /soren/i.test(speaker.id)
+      ? chinese
+        ? "你回来了。坐下，刚才的话继续。"
+        : "You're back. Sit down and let's continue."
+      : /aya/i.test(speaker.id)
+        ? chinese
+          ? "你回来了。刚才那点安静，我替你留着。"
+          : "You're back. I kept the quiet waiting for you."
+        : chinese
+          ? "你回来了。位置还给你留着。"
+          : "You're back. I kept your place.";
+  return {
+    id: localMessageId(),
+    role: "character",
+    speakerId: speaker.id,
+    speakerName: speaker.name,
+    text,
+    createdAt: Date.now(),
+    ephemeral: true
+  };
+};
+
 const summarizeGroupRoom = (room: GroupRoom): GroupRoomSummary => ({
   id: room.id,
   title: room.title,
@@ -1142,10 +1174,12 @@ function GroupView({
   recentRooms,
   participants,
   messages,
+  autoPlayMessageId,
   sending,
   onStart,
   onOpenRoom,
   onTogglePin,
+  onAutoPlayConsumed,
   onSend,
   onLeave,
   onNotify
@@ -1154,10 +1188,12 @@ function GroupView({
   recentRooms: GroupRoomSummary[];
   participants: Companion[];
   messages: GroupMessage[];
+  autoPlayMessageId: string | null;
   sending: boolean;
   onStart: (ids: string[]) => void;
   onOpenRoom: (id: string) => Promise<void>;
   onTogglePin: (id: string, pinned: boolean) => Promise<void>;
+  onAutoPlayConsumed: () => void;
   onSend: (text: string) => Promise<void>;
   onLeave: () => void;
   onNotify: (message: string) => void;
@@ -1210,6 +1246,37 @@ function GroupView({
       messages.forEach((message) => {
         if (message.role === "character") spokenIdsRef.current.add(message.id);
       });
+      if (autoPlayMessageId) onAutoPlayConsumed();
+      return;
+    }
+
+    if (autoPlayMessageId) {
+      const welcome = messages.find((message) => message.id === autoPlayMessageId);
+      messages.forEach((message) => {
+        if (message.role === "character" && message.id !== autoPlayMessageId) {
+          spokenIdsRef.current.add(message.id);
+        }
+      });
+      if (welcome) {
+        spokenIdsRef.current.add(welcome.id);
+        const speaker =
+          participants.find((participant) => participant.id === welcome.speakerId) ||
+          participants[0];
+        if (speaker) {
+          const run = voiceRunRef.current;
+          voiceQueueRef.current = voiceQueueRef.current.then(async () => {
+            if (run !== voiceRunRef.current) return;
+            setSpeakingMessageId(welcome.id);
+            await speakCompanionTextAndWait(
+              welcome.text,
+              speaker,
+              groupVoicePresetFor(speaker, participants)
+            );
+            if (run === voiceRunRef.current) setSpeakingMessageId("");
+          });
+        }
+      }
+      onAutoPlayConsumed();
       return;
     }
 
@@ -1235,7 +1302,7 @@ function GroupView({
         if (run === voiceRunRef.current) setSpeakingMessageId("");
       });
     });
-  }, [messages, participants, voiceOn]);
+  }, [autoPlayMessageId, messages, participants, voiceOn]);
 
   useEffect(
     () => () => {
@@ -2683,6 +2750,7 @@ export default function App() {
   const [activeScene, setActiveScene] = useState<Scene | null>(null);
   const [customCompanions, setCustomCompanions] = useState<Companion[]>([]);
   const [groupRoomId, setGroupRoomId] = useState<string | null>(null);
+  const [groupAutoPlayMessageId, setGroupAutoPlayMessageId] = useState<string | null>(null);
   const [recentGroupRooms, setRecentGroupRooms] = useState<GroupRoomSummary[]>([]);
   const [groupParticipants, setGroupParticipants] = useState<Companion[]>([]);
   const [groupMessages, setGroupMessages] = useState<GroupMessage[]>([]);
@@ -2904,7 +2972,8 @@ export default function App() {
     messages: GroupMessage[]
   ) => {
     try {
-      const room = await saveGroupRoom(id, participants, messages);
+      const persistedMessages = messages.filter((message) => !message.ephemeral);
+      const room = await saveGroupRoom(id, participants, persistedMessages);
       setGroupRoomId(room.id);
       setRecentGroupRooms((current) => [
         summarizeGroupRoom(room),
@@ -2927,6 +2996,7 @@ export default function App() {
       return;
     }
     setGroupRoomId(null);
+    setGroupAutoPlayMessageId(null);
     setGroupParticipants(selected);
     setGroupMessages([]);
     setGroupSending(true);
@@ -3016,6 +3086,7 @@ export default function App() {
   const leaveGroupRoom = () => {
     stopSpeaking();
     setGroupRoomId(null);
+    setGroupAutoPlayMessageId(null);
     setGroupParticipants([]);
     setGroupMessages([]);
     setGroupSending(false);
@@ -3025,9 +3096,11 @@ export default function App() {
   const openSavedGroupRoom = async (id: string) => {
     try {
       const room = await getGroupRoom(id);
+      const welcome = groupReturnWelcome(room.participants, preferredChatLanguage());
       setGroupRoomId(room.id);
+      setGroupAutoPlayMessageId(welcome.id);
       setGroupParticipants(room.participants);
-      setGroupMessages(room.messages);
+      setGroupMessages([...room.messages, welcome]);
       setGroupSending(false);
       setView("group");
     } catch (error) {
@@ -3224,10 +3297,12 @@ export default function App() {
             recentRooms={recentGroupRooms}
             participants={groupParticipants}
             messages={groupMessages}
+            autoPlayMessageId={groupAutoPlayMessageId}
             sending={groupSending}
             onStart={startGroupRoom}
             onOpenRoom={openSavedGroupRoom}
             onTogglePin={toggleGroupRoomPin}
+            onAutoPlayConsumed={() => setGroupAutoPlayMessageId(null)}
             onSend={sendGroupChatMessage}
             onLeave={leaveGroupRoom}
             onNotify={notify}

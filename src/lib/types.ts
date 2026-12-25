@@ -47,6 +47,7 @@ export type GroupMessage = {
   speakerName?: string;
   text: string;
   createdAt: number;
+  ephemeral?: boolean;
 };
 
 export type GroupReply = {
