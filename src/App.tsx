@@ -446,11 +446,13 @@ function DiscoverView({
 function MessageBubble({
   message,
   companion,
+  speaking,
   onSpeak,
   onPhotoLoad
 }: {
   message: Message;
   companion: Companion;
+  speaking?: boolean;
   onSpeak: (message: Message) => void;
   onPhotoLoad: () => void;
 }) {
@@ -465,7 +467,7 @@ function MessageBubble({
 
   const isUser = message.role === "user";
   return (
-    <div className={`message-row ${isUser ? "user" : "companion"}`}>
+    <div className={`message-row ${isUser ? "user" : "companion"} ${speaking ? "is-speaking" : ""}`}>
       {!isUser ? <Avatar companion={companion} size="small" /> : null}
       <div className="message-stack">
         <div
@@ -495,6 +497,11 @@ function MessageBubble({
         </div>
         <div className="message-meta">
           <span>{formatTime(message.createdAt)}</span>
+          {speaking ? (
+            <span className="speaking-pill">
+              <Volume2 size={10} /> Speaking
+            </span>
+          ) : null}
           {!isUser ? (
             <button className="message-speak" onClick={() => onSpeak(message)} aria-label="Play voice">
               <Volume2 size={11} />
@@ -564,6 +571,7 @@ function ChatView({
   const [voiceOn, setVoiceOn] = useState(() => window.localStorage.getItem("vela-voice-on") === "true");
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState("");
+  const [speakingMessageId, setSpeakingMessageId] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<ReturnType<typeof createSpeechRecognizer>>(null);
   const lastSpokenId = useRef<string>("");
@@ -580,14 +588,25 @@ function ChatView({
 
   useEffect(() => {
     window.localStorage.setItem("vela-voice-on", String(voiceOn));
-    if (!voiceOn) stopSpeaking();
+    if (!voiceOn) {
+      stopSpeaking();
+      setSpeakingMessageId("");
+    }
   }, [voiceOn]);
 
   useEffect(() => {
     const lastCompanionMessage = [...messages].reverse().find((message) => message.role === "companion");
     if (voiceOn && lastCompanionMessage && lastCompanionMessage.id !== lastSpokenId.current) {
       lastSpokenId.current = lastCompanionMessage.id;
-      speakCompanionText(lastCompanionMessage.text, companion, voicePreset);
+      setSpeakingMessageId(lastCompanionMessage.id);
+      const audio = speakCompanionText(lastCompanionMessage.text, companion, voicePreset);
+      const clearSpeaking = () => {
+        setSpeakingMessageId((current) =>
+          current === lastCompanionMessage.id ? "" : current
+        );
+      };
+      audio?.addEventListener("ended", clearSpeaking, { once: true });
+      audio?.addEventListener("error", clearSpeaking, { once: true });
     }
   }, [messages, voiceOn, companion, voicePreset]);
 
@@ -599,10 +618,15 @@ function ChatView({
     []
   );
 
+  const interruptVoice = () => {
+    stopSpeaking();
+    setSpeakingMessageId("");
+  };
+
   const submit = async (text: string) => {
     const clean = text.trim();
     if (!clean || sending) return;
-    stopSpeaking();
+    interruptVoice();
     setDraft("");
     await onSend(clean);
   };
@@ -612,14 +636,21 @@ function ChatView({
       onNotify("This mobile browser does not support voice playback.");
       return;
     }
-    speakCompanionText(message.text, companion, voicePreset);
+    interruptVoice();
+    setSpeakingMessageId(message.id);
+    const audio = speakCompanionText(message.text, companion, voicePreset);
+    const clearSpeaking = () => {
+      setSpeakingMessageId((current) => (current === message.id ? "" : current));
+    };
+    audio?.addEventListener("ended", clearSpeaking, { once: true });
+    audio?.addEventListener("error", clearSpeaking, { once: true });
   };
 
   const toggleVoice = () => {
     const next = !voiceOn;
     if (!next) {
       setVoiceOn(false);
-      stopSpeaking();
+      interruptVoice();
       return;
     }
     if (!speechSynthesisSupported()) {
@@ -630,7 +661,15 @@ function ChatView({
     const lastCompanionMessage = [...messages].reverse().find((message) => message.role === "companion");
     if (lastCompanionMessage) {
       lastSpokenId.current = lastCompanionMessage.id;
-      speakCompanionText(lastCompanionMessage.text, companion, voicePreset);
+      setSpeakingMessageId(lastCompanionMessage.id);
+      const audio = speakCompanionText(lastCompanionMessage.text, companion, voicePreset);
+      const clearSpeaking = () => {
+        setSpeakingMessageId((current) =>
+          current === lastCompanionMessage.id ? "" : current
+        );
+      };
+      audio?.addEventListener("ended", clearSpeaking, { once: true });
+      audio?.addEventListener("error", clearSpeaking, { once: true });
     } else {
       onNotify("Send a message first, then tap the speaker again.");
     }
@@ -646,7 +685,7 @@ function ChatView({
       setListening(false);
       return;
     }
-    stopSpeaking();
+    interruptVoice();
     const recognizer = createSpeechRecognizer(
       (text) => {
         setInterim("");
@@ -726,6 +765,7 @@ function ChatView({
             key={message.id}
             message={message}
             companion={companion}
+            speaking={speakingMessageId === message.id}
             onSpeak={speakMessage}
             onPhotoLoad={scrollToLatest}
           />
@@ -846,15 +886,15 @@ function ChatView({
               <textarea
                 rows={1}
                 value={draft}
-                onFocus={() => stopSpeaking()}
+                onFocus={() => interruptVoice()}
                 onChange={(event) => {
-                  stopSpeaking();
+                  interruptVoice();
                   setDraft(event.target.value);
                 }}
-                onCompositionStart={() => stopSpeaking()}
+                onCompositionStart={() => interruptVoice()}
                 onKeyDown={(event) => {
                   if (event.key.length === 1 || event.key === "Backspace" || event.key === "Delete") {
-                    stopSpeaking();
+                    interruptVoice();
                   }
                   if (event.key === "Enter" && !event.shiftKey) {
                     event.preventDefault();
@@ -1487,7 +1527,7 @@ function GroupView({
                 <div className="message-meta">
                   <span>{formatTime(message.createdAt)}</span>
                   {speakingMessageId === message.id ? (
-                    <span className="group-speaking-pill">
+                    <span className="speaking-pill">
                       <Volume2 size={10} /> Speaking
                     </span>
                   ) : null}
