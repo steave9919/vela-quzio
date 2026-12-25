@@ -78,7 +78,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "group" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-10";
+const appVersion = "2026-12-25-11";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -602,6 +602,7 @@ function ChatView({
   const submit = async (text: string) => {
     const clean = text.trim();
     if (!clean || sending) return;
+    stopSpeaking();
     setDraft("");
     await onSend(clean);
   };
@@ -845,8 +846,16 @@ function ChatView({
               <textarea
                 rows={1}
                 value={draft}
-                onChange={(event) => setDraft(event.target.value)}
+                onFocus={() => stopSpeaking()}
+                onChange={(event) => {
+                  stopSpeaking();
+                  setDraft(event.target.value);
+                }}
+                onCompositionStart={() => stopSpeaking()}
                 onKeyDown={(event) => {
+                  if (event.key.length === 1 || event.key === "Backspace" || event.key === "Delete") {
+                    stopSpeaking();
+                  }
                   if (event.key === "Enter" && !event.shiftKey) {
                     event.preventDefault();
                     void submit(draft);
@@ -1579,14 +1588,17 @@ function GroupView({
           <textarea
             rows={1}
             value={draft}
-            onFocus={() => {
-              if (speakingMessageId) interruptVoicePlayback();
-            }}
+            onPointerDown={() => interruptVoicePlayback()}
+            onFocus={() => interruptVoicePlayback()}
             onChange={(event) => {
-              if (speakingMessageId) interruptVoicePlayback();
+              interruptVoicePlayback();
               setDraft(event.target.value);
             }}
+            onCompositionStart={() => interruptVoicePlayback()}
             onKeyDown={(event) => {
+              if (event.key.length === 1 || event.key === "Backspace" || event.key === "Delete") {
+                interruptVoicePlayback();
+              }
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
                 submit(draft);

@@ -83,12 +83,14 @@ export const stopSpeaking = () => {
   if (currentAudio) {
     currentAudio.pause();
     currentAudio.currentTime = 0;
+    currentAudio.removeAttribute("src");
+    currentAudio.load();
     currentAudio = null;
   }
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();
 };
 
-export const speakCompanionText = (text: string, companion: Companion, voicePreset: string) => {
+const createCompanionAudio = (text: string, companion: Companion, voicePreset: string) => {
   if (!speechSynthesisSupported() || !text.trim()) return null;
   stopSpeaking();
 
@@ -101,6 +103,19 @@ export const speakCompanionText = (text: string, companion: Companion, voicePres
   const audio = new Audio(`/api/tts?${params.toString()}`);
   audio.preload = "auto";
   currentAudio = audio;
+  audio.addEventListener(
+    "ended",
+    () => {
+      if (currentAudio === audio) currentAudio = null;
+    },
+    { once: true }
+  );
+  return audio;
+};
+
+export const speakCompanionText = (text: string, companion: Companion, voicePreset: string) => {
+  const audio = createCompanionAudio(text, companion, voicePreset);
+  if (!audio) return null;
   void audio.play().catch((error) => {
     console.warn("Voice playback failed:", error);
   });
@@ -113,7 +128,7 @@ export const speakCompanionTextAndWait = (
   voicePreset: string
 ) =>
   new Promise<void>((resolve) => {
-    const audio = speakCompanionText(text, companion, voicePreset);
+    const audio = createCompanionAudio(text, companion, voicePreset);
     if (!audio) {
       resolve();
       return;
@@ -129,4 +144,5 @@ export const speakCompanionTextAndWait = (
     currentAudioDone = done;
     audio.addEventListener("ended", done, { once: true });
     audio.addEventListener("error", done, { once: true });
+    void audio.play().catch(() => done());
   });
