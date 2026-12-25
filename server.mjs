@@ -11,7 +11,7 @@ const app = express();
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || "127.0.0.1";
 const baseUrl = (process.env.BASE_URL || `http://${host}:${port}`).replace(/\/$/, "");
-const appVersion = "2026-12-25-12";
+const appVersion = "2026-12-25-13";
 const aiApiKey = String(process.env.AI_API_KEY || "").trim();
 const aiConfigured = Boolean(aiApiKey);
 const aiBaseUrl = String(
@@ -2134,6 +2134,20 @@ Use only participant ids from the list above.
           ? trimGroupOpeningLine(reply.text, language)
           : reply.text
     }));
+    if (
+      phase === "opening" &&
+      !(language === "zh" ? /性爱派对/.test(replies.map((reply) => reply.text).join(" ")) : /sex party/i.test(replies.map((reply) => reply.text).join(" ")))
+    ) {
+      const other =
+        participants.find((participant) => participant.id !== replies[0]?.speakerId) ||
+        participants[1];
+      if (replies[0] && other) {
+        replies[0].text =
+          language === "zh"
+            ? `${other.name}，今晚一起开一场只属于我们的性爱派对。`
+            : `${other.name}, tonight is our private sex party.`;
+      }
+    }
     const minimumReplies = Math.min(2, participants.length);
     if (replies.length < minimumReplies) {
       throw new Error("Group model returned too few valid replies.");
