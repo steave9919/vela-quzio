@@ -40,10 +40,13 @@ import {
   ensureConversation,
   generatePortrait,
   getCustomCompanions,
+  getGroupRoom,
+  getGroupRooms,
   login,
   logout,
   sendConversationMessage,
   sendGroupMessage,
+  saveGroupRoom,
   signup,
   startGroupRoomChat,
   startConversationScene
@@ -52,6 +55,8 @@ import type {
   AuthState,
   Companion,
   GroupMessage,
+  GroupRoom,
+  GroupRoomSummary,
   Message,
   ProfileState,
   Scene,
@@ -73,7 +78,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "group" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-9";
+const appVersion = "2026-12-25-10";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -1079,21 +1084,35 @@ const localGroupOpening = (
   }));
 };
 
+const summarizeGroupRoom = (room: GroupRoom): GroupRoomSummary => ({
+  id: room.id,
+  title: room.title,
+  participants: room.participants,
+  lastMessage: [...room.messages].reverse().find((message) => message.text)?.text || "",
+  messageCount: room.messages.length,
+  createdAt: room.createdAt,
+  updatedAt: room.updatedAt
+});
+
 function GroupView({
   availableCompanions,
+  recentRooms,
   participants,
   messages,
   sending,
   onStart,
+  onOpenRoom,
   onSend,
   onLeave,
   onNotify
 }: {
   availableCompanions: Companion[];
+  recentRooms: GroupRoomSummary[];
   participants: Companion[];
   messages: GroupMessage[];
   sending: boolean;
   onStart: (ids: string[]) => void;
+  onOpenRoom: (id: string) => Promise<void>;
   onSend: (text: string) => Promise<void>;
   onLeave: () => void;
   onNotify: (message: string) => void;
@@ -1339,6 +1358,41 @@ function GroupView({
             Start private room <ArrowRight size={16} />
           </button>
         </div>
+
+        {recentRooms.length > 0 ? (
+          <section className="group-recent-panel">
+            <div className="panel-heading">
+              <div>
+                <p className="eyebrow">Saved rooms</p>
+                <h3>Continue where you left off</h3>
+              </div>
+              <span className="mini-status">{recentRooms.length}</span>
+            </div>
+            <div className="group-recent-list">
+              {recentRooms.map((room) => (
+                <button
+                  className="group-recent-room"
+                  key={room.id}
+                  onClick={() => void onOpenRoom(room.id)}
+                >
+                  <span className="group-recent-avatars">
+                    {room.participants.slice(0, 3).map((participant) => (
+                      <Avatar key={participant.id} companion={participant} size="small" />
+                    ))}
+                  </span>
+                  <span className="group-recent-copy">
+                    <strong>{room.title}</strong>
+                    <small>{room.lastMessage || "Open the room to continue."}</small>
+                  </span>
+                  <span className="group-recent-meta">
+                    {formatTime(room.updatedAt)}
+                    <ChevronRight size={15} />
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
         <div className="group-cast-grid">
           {availableCompanions.map((companion) => {
@@ -2568,6 +2622,8 @@ export default function App() {
   const [memories, setMemories] = useState<string[]>([]);
   const [activeScene, setActiveScene] = useState<Scene | null>(null);
   const [customCompanions, setCustomCompanions] = useState<Companion[]>([]);
+  const [groupRoomId, setGroupRoomId] = useState<string | null>(null);
+  const [recentGroupRooms, setRecentGroupRooms] = useState<GroupRoomSummary[]>([]);
   const [groupParticipants, setGroupParticipants] = useState<Companion[]>([]);
   const [groupMessages, setGroupMessages] = useState<GroupMessage[]>([]);
   const [groupSending, setGroupSending] = useState(false);
@@ -2717,6 +2773,13 @@ export default function App() {
   }, [profile.ageVerified]);
 
   useEffect(() => {
+    if (!profile.ageVerified) return;
+    getGroupRooms()
+      .then((rooms) => setRecentGroupRooms(rooms))
+      .catch(() => undefined);
+  }, [profile.ageVerified, auth.user?.id, auth.isGuest]);
+
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const authResult = params.get("auth");
     if (authResult === "google-ok") {
@@ -2758,6 +2821,25 @@ export default function App() {
     await loadConversation(character.id);
   };
 
+  const persistGroupRoom = async (
+    id: string | null,
+    participants: Companion[],
+    messages: GroupMessage[]
+  ) => {
+    try {
+      const room = await saveGroupRoom(id, participants, messages);
+      setGroupRoomId(room.id);
+      setRecentGroupRooms((current) => [
+        summarizeGroupRoom(room),
+        ...current.filter((item) => item.id !== room.id)
+      ]);
+      return room;
+    } catch {
+      notify("The group room could not be saved.");
+      return null;
+    }
+  };
+
   const startGroupRoom = async (ids: string[]) => {
     const selected = ids
       .map((id) => allCompanions.find((companion) => companion.id === id))
@@ -2767,28 +2849,29 @@ export default function App() {
       notify("Choose at least two characters.");
       return;
     }
+    setGroupRoomId(null);
     setGroupParticipants(selected);
     setGroupMessages([]);
     setGroupSending(true);
     setView("group");
     const language = preferredChatLanguage();
+    let openingMessages: GroupMessage[];
     try {
       const payload = await startGroupRoomChat(selected, language);
-      setGroupMessages(
-        payload.replies.map((reply, index) => ({
+      openingMessages = payload.replies.map((reply, index) => ({
           id: localMessageId(),
-          role: "character",
+          role: "character" as const,
           speakerId: reply.speakerId,
           speakerName: reply.speakerName,
           text: reply.text,
           createdAt: Date.now() + index
-        }))
-      );
+        }));
     } catch {
-      setGroupMessages(localGroupOpening(selected, language));
-    } finally {
-      setGroupSending(false);
+      openingMessages = localGroupOpening(selected, language);
     }
+    setGroupMessages(openingMessages);
+    await persistGroupRoom(null, selected, openingMessages);
+    setGroupSending(false);
   };
 
   const sendGroupChatMessage = async (text: string) => {
@@ -2804,6 +2887,7 @@ export default function App() {
     setGroupSending(true);
     const language = languageForText(text);
     window.localStorage.setItem("vela-chat-language", language);
+    let updatedMessages = nextMessages;
     try {
       const payload = await sendGroupMessage(
         groupParticipants,
@@ -2818,16 +2902,16 @@ export default function App() {
         text: reply.text,
         createdAt: Date.now() + index
       }));
-      setGroupMessages((current) => [...current, ...replies].slice(-30));
+      updatedMessages = [...nextMessages, ...replies].slice(-30);
     } catch {
       const chinese = /[\u3400-\u9fff]/.test(text);
       const first = groupParticipants[0];
       const second = groupParticipants[1];
-      setGroupMessages((current) => [
-        ...current,
+      updatedMessages = [
+        ...nextMessages,
         {
           id: localMessageId(),
-          role: "character",
+          role: "character" as const,
           speakerId: first.id,
           speakerName: first.name,
           text: chinese
@@ -2837,7 +2921,7 @@ export default function App() {
         },
         {
           id: localMessageId(),
-          role: "character",
+          role: "character" as const,
           speakerId: second.id,
           speakerName: second.name,
           text: chinese
@@ -2845,17 +2929,32 @@ export default function App() {
             : `I'm not sitting this one out. After ${first.name}, I get the part you're trying hardest not to admit.`,
           createdAt: Date.now() + 1
         }
-      ]);
-    } finally {
-      setGroupSending(false);
+      ].slice(-30);
     }
+    setGroupMessages(updatedMessages);
+    await persistGroupRoom(groupRoomId, groupParticipants, updatedMessages);
+    setGroupSending(false);
   };
 
   const leaveGroupRoom = () => {
+    setGroupRoomId(null);
     setGroupParticipants([]);
     setGroupMessages([]);
     setGroupSending(false);
-    setView("roleplay");
+    setView("group");
+  };
+
+  const openSavedGroupRoom = async (id: string) => {
+    try {
+      const room = await getGroupRoom(id);
+      setGroupRoomId(room.id);
+      setGroupParticipants(room.participants);
+      setGroupMessages(room.messages);
+      setGroupSending(false);
+      setView("group");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not open this group room.");
+    }
   };
 
   const startScene = async (scene: Scene) => {
@@ -3030,10 +3129,12 @@ export default function App() {
         {view === "group" ? (
           <GroupView
             availableCompanions={allCompanions}
+            recentRooms={recentGroupRooms}
             participants={groupParticipants}
             messages={groupMessages}
             sending={groupSending}
             onStart={startGroupRoom}
+            onOpenRoom={openSavedGroupRoom}
             onSend={sendGroupChatMessage}
             onLeave={leaveGroupRoom}
             onNotify={notify}

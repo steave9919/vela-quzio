@@ -5,6 +5,8 @@ import type {
   ConversationPayload,
   GroupMessage,
   GroupReply,
+  GroupRoom,
+  GroupRoomSummary,
   Message,
   Scene,
   SendMessageResponse
@@ -140,7 +142,8 @@ const groupPayload = (
     age: participant.age,
     role: participant.role,
     prompt: participant.prompt,
-    traits: participant.traits
+    traits: participant.traits,
+    memories: participant.memories
   })),
   messages: messages.slice(-24),
   language,
@@ -155,6 +158,26 @@ export const startGroupRoomChat = (participants: Companion[], language: "zh" | "
       body: JSON.stringify(groupPayload(participants, [], language, "opening"))
     }
   );
+
+export const getGroupRooms = () => request<GroupRoomSummary[]>("/api/group-rooms");
+
+export const getGroupRoom = (id: string) =>
+  request<GroupRoom>(`/api/group-rooms/${encodeURIComponent(id)}`);
+
+export const saveGroupRoom = (
+  id: string | null,
+  participants: Companion[],
+  messages: GroupMessage[]
+) =>
+  request<GroupRoom>("/api/group-rooms", {
+    method: "POST",
+    body: JSON.stringify({
+      id,
+      title: participants.map((participant) => participant.name).join(", "),
+      participants,
+      messages
+    })
+  });
 
 export const sendGroupMessage = (
   participants: Companion[],

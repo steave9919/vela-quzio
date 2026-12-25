@@ -55,6 +55,25 @@ export type GroupReply = {
   text: string;
 };
 
+export type GroupRoom = {
+  id: string;
+  title: string;
+  participants: Companion[];
+  messages: GroupMessage[];
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type GroupRoomSummary = {
+  id: string;
+  title: string;
+  participants: Companion[];
+  lastMessage: string;
+  messageCount: number;
+  createdAt: number;
+  updatedAt: number;
+};
+
 export type ToyDirective = {
   intensity: number;
   pattern: "steady" | "pulse" | "wave" | "rise" | "stop";
