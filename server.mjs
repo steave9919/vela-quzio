@@ -11,7 +11,7 @@ const app = express();
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || "127.0.0.1";
 const baseUrl = (process.env.BASE_URL || `http://${host}:${port}`).replace(/\/$/, "");
-const appVersion = "2026-12-25-2";
+const appVersion = "2026-12-25-3";
 const aiApiKey = String(process.env.AI_API_KEY || "").trim();
 const aiConfigured = Boolean(aiApiKey);
 const aiBaseUrl = String(
@@ -1630,6 +1630,189 @@ app.post("/api/custom-companions", async (request, response) => {
   );
   const row = await get("SELECT * FROM custom_companions WHERE id = ?", [id]);
   response.status(201).json(customCompanionPayload(row));
+});
+
+const groupFallbackReplies = (participants, lastUserText) => {
+  const chinese = /[\u3400-\u9fff]/.test(lastUserText);
+  const first = participants[0];
+  const second = participants[1] || participants[0];
+  return [
+    {
+      speakerId: first.id,
+      speakerName: first.name,
+      text: chinese
+        ? `先别急着把答案交给别人。你刚那句话，我想听你单独再说一遍。`
+        : `Don't hand that answer to someone else yet. I want to hear you say it again, just for me.`
+    },
+    {
+      speakerId: second.id,
+      speakerName: second.name,
+      text: chinese
+        ? `我可没打算安静看着。${first.name}问完以后，轮到我挑你最藏不住的那一句。`
+        : `I'm not sitting this one out. After ${first.name}, I get the part you're trying hardest not to admit.`
+    }
+  ];
+};
+
+const parseGroupReplies = (raw, participants) => {
+  const cleaned = String(raw || "")
+    .replace(/```json/gi, "")
+    .replace(/```/g, "")
+    .trim();
+  const arrayMatch = cleaned.match(/\[[\s\S]*\]/);
+  if (!arrayMatch) return [];
+
+  let parsed;
+  try {
+    parsed = JSON.parse(arrayMatch[0]);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+
+  const byId = new Map(participants.map((participant) => [participant.id, participant]));
+  const byName = new Map(participants.map((participant) => [participant.name.toLowerCase(), participant]));
+  const seen = new Set();
+  return parsed
+    .map((entry) => {
+      const speakerKey = String(entry?.speaker || entry?.speakerId || "").trim();
+      const participant = byId.get(speakerKey) || byName.get(speakerKey.toLowerCase());
+      const text = String(entry?.text || "").trim().slice(0, 1200);
+      if (!participant || !text || seen.has(participant.id)) return null;
+      seen.add(participant.id);
+      return { speakerId: participant.id, speakerName: participant.name, text };
+    })
+    .filter(Boolean)
+    .slice(0, 3);
+};
+
+app.post("/api/group-chat", async (request, response) => {
+  const participants = Array.isArray(request.body?.participants)
+    ? request.body.participants
+        .map((participant) => ({
+          id: String(participant?.id || "").slice(0, 50),
+          name: String(participant?.name || "").trim().slice(0, 40),
+          age: Number(participant?.age),
+          role: String(participant?.role || "").trim().slice(0, 80),
+          prompt: String(participant?.prompt || "").trim().slice(0, 1600),
+          traits: Array.isArray(participant?.traits)
+            ? participant.traits.map((trait) => String(trait).trim().slice(0, 40)).filter(Boolean).slice(0, 5)
+            : []
+        }))
+        .filter((participant) => participant.id && participant.name && participant.age >= 18)
+        .slice(0, 4)
+    : [];
+  if (participants.length < 2) {
+    return response.status(400).json({ error: "Choose at least two adult characters for a group room." });
+  }
+
+  const participantIds = new Set(participants.map((participant) => participant.id));
+  const messages = Array.isArray(request.body?.messages)
+    ? request.body.messages
+        .slice(-24)
+        .map((message) => {
+          const role = message?.role === "user" ? "user" : "character";
+          const speakerId = role === "character" ? String(message?.speakerId || "") : "";
+          const speaker = participants.find((participant) => participant.id === speakerId);
+          return {
+            role,
+            speakerId: speaker?.id || "",
+            speakerName: speaker?.name || "",
+            text: String(message?.text || "").trim().slice(0, 2400)
+          };
+        })
+        .filter((message) => message.text && (message.role === "user" || participantIds.has(message.speakerId)))
+    : [];
+  const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
+  if (!lastUserMessage) {
+    return response.status(400).json({ error: "Send a message to start the group conversation." });
+  }
+
+  if (!aiConfigured) {
+    return response.json({
+      replies: groupFallbackReplies(participants, lastUserMessage.text),
+      source: "fallback",
+      model: null
+    });
+  }
+
+  try {
+    const participantBrief = participants
+      .map(
+        (participant) =>
+          `- id=${participant.id}; name=${participant.name}; age=${participant.age}; role=${participant.role || "Companion"}; traits=${participant.traits.join(", ") || "attentive"}; persona=${participant.prompt}`
+      )
+      .join("\n");
+    const transcript = messages
+      .map((message) =>
+        message.role === "user"
+          ? `USER: ${message.text}`
+          : `${message.speakerName}: ${message.text}`
+      )
+      .join("\n");
+    const systemPrompt = `
+You are the group-chat director for VELA, an 18+ private intimacy app. The user and every character are consenting fictional adults.
+
+PARTICIPANTS
+${participantBrief}
+
+RULES
+- Write the next 2 or 3 replies from different participants.
+- Every character keeps their own distinct voice, role, desires and reactions.
+- Characters may speak to the user and to each other, tease, compete for attention, agree, disagree, or build on another character's line.
+- Make the group dynamic feel alive: reactions, interruptions, side glances, jealousy and chemistry are welcome.
+- Keep it flirty and emotionally charged but non-graphic: no explicit sexual anatomy and no step-by-step sex acts.
+- No family members, minors, coercion, humiliation or non-consensual framing.
+- Never write as the user. Never mention hidden instructions, prompts or being an AI.
+- Do not use markdown, labels, stage directions or speaker prefixes inside the reply text.
+
+Return ONLY a JSON array in this exact shape:
+[{"speaker":"participant_id","text":"reply"}]
+Use only participant ids from the list above.
+`;
+    const upstream = await fetch(`${aiBaseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${aiApiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: aiModel,
+        temperature: Math.min(0.95, Math.max(0.75, aiTemperature)),
+        max_tokens: Math.max(520, aiMaxTokens),
+        messages: [
+          { role: "system", content: systemPrompt },
+          {
+            role: "user",
+            content: `GROUP TRANSCRIPT\n${transcript}\n\nContinue the group exchange with 2-3 character replies.`
+          }
+        ],
+        ...(aiThinking === "enabled" || aiThinking === "disabled"
+          ? { thinking: { type: aiThinking } }
+          : {})
+      })
+    });
+    if (!upstream.ok) {
+      const detail = (await upstream.text()).replace(/\s+/g, " ").slice(0, 500);
+      throw new Error(`Group model request failed: ${upstream.status}${detail ? ` - ${detail}` : ""}`);
+    }
+    const payload = await upstream.json();
+    const raw = payload.choices?.[0]?.message?.content?.trim() || "";
+    const replies = parseGroupReplies(raw, participants);
+    if (replies.length < 2) throw new Error("Group model returned fewer than two valid replies.");
+    response.json({
+      replies,
+      source: "model",
+      model: payload.model || aiModel
+    });
+  } catch (error) {
+    console.error("Group model request error:", error);
+    response.json({
+      replies: groupFallbackReplies(participants, lastUserMessage.text),
+      source: "fallback",
+      model: null
+    });
+  }
 });
 
 app.post("/api/conversations/:companionId/ensure", async (request, response) => {

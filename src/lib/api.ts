@@ -3,6 +3,8 @@ import type {
   ChatResponse,
   Companion,
   ConversationPayload,
+  GroupMessage,
+  GroupReply,
   Message,
   Scene,
   SendMessageResponse
@@ -125,6 +127,25 @@ export const sendConversationMessage = (
       }
     })
   });
+
+export const sendGroupMessage = (participants: Companion[], messages: GroupMessage[]) =>
+  request<{ replies: GroupReply[]; source: "model" | "fallback"; model: string | null }>(
+    "/api/group-chat",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        participants: participants.map((participant) => ({
+          id: participant.id,
+          name: participant.name,
+          age: participant.age,
+          role: participant.role,
+          prompt: participant.prompt,
+          traits: participant.traits
+        })),
+        messages: messages.slice(-24)
+      })
+    }
+  );
 
 export const startConversationScene = (
   companion: Companion,

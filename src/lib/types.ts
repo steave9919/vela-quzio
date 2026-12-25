@@ -40,6 +40,21 @@ export type Message = {
   imageUrl?: string;
 };
 
+export type GroupMessage = {
+  id: string;
+  role: "user" | "character";
+  speakerId?: string;
+  speakerName?: string;
+  text: string;
+  createdAt: number;
+};
+
+export type GroupReply = {
+  speakerId: string;
+  speakerName: string;
+  text: string;
+};
+
 export type ToyDirective = {
   intensity: number;
   pattern: "steady" | "pulse" | "wave" | "rise" | "stop";

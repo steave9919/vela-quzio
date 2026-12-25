@@ -43,12 +43,14 @@ import {
   login,
   logout,
   sendConversationMessage,
+  sendGroupMessage,
   signup,
   startConversationScene
 } from "./lib/api";
 import type {
   AuthState,
   Companion,
+  GroupMessage,
   Message,
   ProfileState,
   Scene,
@@ -66,10 +68,10 @@ import { gattToyProtocols, toyProtocols } from "./lib/toyProtocols";
 import { BluetoothToyAdapter, webBluetoothSupported } from "./lib/toyBluetooth";
 import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 
-type View = "discover" | "chat" | "roleplay" | "scenes" | "device" | "profile";
+type View = "discover" | "chat" | "group" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-2";
+const appVersion = "2026-12-25-3";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -235,6 +237,7 @@ function ShellSidebar({
       <nav className="side-nav">
         <NavItem active={view === "discover"} label="Discover" icon={<Home size={19} />} onClick={() => setView("discover")} />
         <NavItem active={view === "chat"} label="Conversations" icon={<MessageCircle size={19} />} onClick={() => setView("chat")} />
+        <NavItem active={view === "group"} label="Group room" icon={<Users size={19} />} onClick={() => setView("group")} />
         <NavItem active={view === "roleplay"} label="Roleplay" icon={<Drama size={19} />} onClick={() => setView("roleplay")} />
         <NavItem active={view === "scenes"} label="Scenes" icon={<Sparkles size={19} />} onClick={() => setView("scenes")} />
         <NavItem active={view === "device"} label="Connected room" icon={<Waves size={19} />} onClick={() => setView("device")} />
@@ -267,7 +270,7 @@ function MobileNav({ view, setView }: { view: View; setView: (view: View) => voi
     <nav className="mobile-nav">
       <NavItem active={view === "discover"} label="Home" icon={<Home size={20} />} onClick={() => setView("discover")} />
       <NavItem active={view === "chat"} label="Chat" icon={<MessageCircle size={20} />} onClick={() => setView("chat")} />
-      <NavItem active={view === "roleplay"} label="Play" icon={<Drama size={20} />} onClick={() => setView("roleplay")} />
+      <NavItem active={view === "roleplay" || view === "group"} label="Play" icon={<Drama size={20} />} onClick={() => setView("roleplay")} />
       <NavItem active={view === "scenes"} label="Scenes" icon={<Sparkles size={20} />} onClick={() => setView("scenes")} />
       <NavItem active={view === "device"} label="Toy" icon={<Waves size={20} />} onClick={() => setView("device")} />
       <NavItem active={view === "profile"} label="You" icon={<UserRound size={20} />} onClick={() => setView("profile")} />
@@ -941,7 +944,13 @@ function ScenesView({
   );
 }
 
-function RoleplayView({ onStartRoleplay }: { onStartRoleplay: (companion: Companion) => void }) {
+function RoleplayView({
+  onStartRoleplay,
+  onStartGroup
+}: {
+  onStartRoleplay: (companion: Companion) => void;
+  onStartGroup: () => void;
+}) {
   return (
     <div className="page roleplay-page">
       <header className="page-topbar">
@@ -967,6 +976,20 @@ function RoleplayView({ onStartRoleplay }: { onStartRoleplay: (companion: Compan
           <Drama size={42} />
         </span>
       </section>
+
+      <button className="group-mode-card" onClick={onStartGroup}>
+        <span className="group-mode-icon">
+          <Users size={24} />
+        </span>
+        <span className="group-mode-copy">
+          <p className="eyebrow">New · Group room</p>
+          <strong>Bring 2–4 characters into one conversation.</strong>
+          <small>They react to you and each other. Jealousy, teasing and side conversations included.</small>
+        </span>
+        <span className="group-mode-action">
+          Build a group <ArrowRight size={17} />
+        </span>
+      </button>
 
       <div className="roleplay-grid">
         {roleplayCharacters.map((character, index) => (
@@ -995,6 +1018,245 @@ function RoleplayView({ onStartRoleplay }: { onStartRoleplay: (companion: Compan
       <div className="roleplay-disclaimer">
         <ShieldCheck size={15} />
         <span>Original fictional adult characters. No family members are used as sexual roles.</span>
+      </div>
+    </div>
+  );
+}
+
+const groupSuggestions = [
+  "Who is taking the lead tonight?",
+  "Don't be polite. Make me choose.",
+  "What is each of you thinking right now?",
+  "Team up on me."
+];
+
+function GroupView({
+  availableCompanions,
+  participants,
+  messages,
+  sending,
+  onStart,
+  onSend,
+  onLeave
+}: {
+  availableCompanions: Companion[];
+  participants: Companion[];
+  messages: GroupMessage[];
+  sending: boolean;
+  onStart: (ids: string[]) => void;
+  onSend: (text: string) => Promise<void>;
+  onLeave: () => void;
+}) {
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [draft, setDraft] = useState("");
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const roomActive = participants.length >= 2;
+
+  useEffect(() => {
+    if (!roomActive) return;
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollTo({
+        top: scrollRef.current.scrollHeight,
+        behavior: "smooth"
+      });
+    });
+  }, [messages.length, roomActive, sending]);
+
+  const toggleParticipant = (id: string) => {
+    setSelectedIds((current) => {
+      if (current.includes(id)) return current.filter((item) => item !== id);
+      if (current.length >= 4) return current;
+      return [...current, id];
+    });
+  };
+
+  const submit = (value: string) => {
+    const text = value.trim();
+    if (!text || sending) return;
+    setDraft("");
+    void onSend(text);
+  };
+
+  if (!roomActive) {
+    return (
+      <div className="page group-lobby">
+        <header className="page-topbar">
+          <div>
+            <p className="eyebrow">Private group casting</p>
+            <h2>Build the room.</h2>
+          </div>
+          <span className="group-count-badge">{selectedIds.length}/4</span>
+        </header>
+
+        <section className="group-lobby-hero">
+          <div>
+            <p className="eyebrow">Multi-character room</p>
+            <h1>One user. Several very interested voices.</h1>
+            <p>
+              Choose 2–4 characters. They speak to you and to each other, compete for attention,
+              and react to the chemistry in the room.
+            </p>
+          </div>
+          <span className="group-hero-icon">
+            <Users size={44} />
+          </span>
+        </section>
+
+        <div className="group-selection-bar">
+          <div>
+            <strong>{selectedIds.length < 2 ? "Choose at least two characters" : `${selectedIds.length} characters selected`}</strong>
+            <span>Every character is an original fictional adult.</span>
+          </div>
+          <button
+            className="button button-primary"
+            disabled={selectedIds.length < 2}
+            onClick={() => onStart(selectedIds)}
+          >
+            Start private room <ArrowRight size={16} />
+          </button>
+        </div>
+
+        <div className="group-cast-grid">
+          {availableCompanions.map((companion) => {
+            const selected = selectedIds.includes(companion.id);
+            return (
+              <button
+                className={`group-cast-card ${selected ? "selected" : ""}`}
+                key={companion.id}
+                onClick={() => toggleParticipant(companion.id)}
+              >
+                <img src={companion.image} alt={`${companion.name}, ${companion.role}`} />
+                <span className="group-cast-shade" />
+                <span className="group-cast-check">{selected ? <Check size={15} /> : <Plus size={15} />}</span>
+                <span className="group-cast-copy">
+                  <strong>{companion.name}</strong>
+                  <small>{companion.role}</small>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="roleplay-disclaimer">
+          <ShieldCheck size={15} />
+          <span>Adult group banter stays flirty and non-graphic. No family roles or coercion.</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="group-room-page">
+      <header className="group-room-header">
+        <button className="icon-button" onClick={onLeave} aria-label="Leave group room">
+          <ArrowLeft size={20} />
+        </button>
+        <div className="group-room-title">
+          <div className="group-avatar-stack">
+            {participants.map((participant) => (
+              <Avatar key={participant.id} companion={participant} size="small" />
+            ))}
+          </div>
+          <div>
+            <strong>{participants.map((participant) => participant.name).join(", ")}</strong>
+            <span>{participants.length} characters · private group</span>
+          </div>
+        </div>
+        <button className="icon-button" onClick={onLeave} aria-label="End group room">
+          <X size={19} />
+        </button>
+      </header>
+
+      <div className="group-chat-scroll" ref={scrollRef}>
+        <div className="group-room-intro">
+          <Users size={15} />
+          <span>Everyone can see the room. The characters will react to you and each other.</span>
+        </div>
+
+        {messages.map((message) => {
+          const isUser = message.role === "user";
+          const speaker =
+            participants.find((participant) => participant.id === message.speakerId) || participants[0];
+          return (
+            <div className={`message-row ${isUser ? "user" : "companion"} group-message-row`} key={message.id}>
+              {!isUser ? <Avatar companion={speaker} size="small" /> : null}
+              <div className="message-stack group-message-stack">
+                {!isUser ? (
+                  <div className="group-speaker-label">
+                    <strong>{speaker.name}</strong>
+                    <span>{speaker.role}</span>
+                  </div>
+                ) : null}
+                <div className={`message-bubble ${isUser ? "user-bubble" : "companion-bubble"}`}>
+                  {message.text.split("\n").map((line, index) =>
+                    line ? <p key={`${message.id}-${index}`}>{line}</p> : <br key={`${message.id}-${index}`} />
+                  )}
+                </div>
+                <div className="message-meta">
+                  <span>{formatTime(message.createdAt)}</span>
+                  {!isUser ? <span>{speaker.voice}</span> : null}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+
+        {sending ? (
+          <div className="message-row companion group-typing-row">
+            <div className="group-typing-avatars">
+              {participants.slice(0, 2).map((participant) => (
+                <Avatar key={participant.id} companion={participant} size="small" />
+              ))}
+            </div>
+            <div className="message-stack">
+              <div className="group-speaker-label">
+                <strong>{participants.slice(0, 2).map((participant) => participant.name).join(" + ")}</strong>
+                <span>are thinking</span>
+              </div>
+              <div className="typing-bubble">
+                <span />
+                <span />
+                <span />
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="group-composer-wrap">
+        <div className="suggestion-row">
+          {groupSuggestions.map((suggestion) => (
+            <button key={suggestion} onClick={() => submit(suggestion)}>
+              {suggestion}
+            </button>
+          ))}
+        </div>
+        <form
+          className="composer"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit(draft);
+          }}
+        >
+          <button className="composer-plus" type="button" aria-label="Group room">
+            <Users size={19} />
+          </button>
+          <textarea
+            rows={1}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                submit(draft);
+              }
+            }}
+            placeholder="Message the whole room…"
+          />
+          <button className="send-button" type="submit" aria-label="Send" disabled={!draft.trim() || sending}>
+            <Send size={18} />
+          </button>
+        </form>
       </div>
     </div>
   );
@@ -2008,6 +2270,9 @@ export default function App() {
   const [memories, setMemories] = useState<string[]>([]);
   const [activeScene, setActiveScene] = useState<Scene | null>(null);
   const [customCompanions, setCustomCompanions] = useState<Companion[]>([]);
+  const [groupParticipants, setGroupParticipants] = useState<Companion[]>([]);
+  const [groupMessages, setGroupMessages] = useState<GroupMessage[]>([]);
+  const [groupSending, setGroupSending] = useState(false);
 
   const allCompanions = useMemo(
     () => [...companions, ...roleplayCharacters, ...customCompanions],
@@ -2195,6 +2460,90 @@ export default function App() {
     await loadConversation(character.id);
   };
 
+  const startGroupRoom = (ids: string[]) => {
+    const selected = ids
+      .map((id) => allCompanions.find((companion) => companion.id === id))
+      .filter((companion): companion is Companion => Boolean(companion))
+      .slice(0, 4);
+    if (selected.length < 2) {
+      notify("Choose at least two characters.");
+      return;
+    }
+    setGroupParticipants(selected);
+    setGroupMessages(
+      selected.map((companion, index) => ({
+        id: localMessageId(),
+        role: "character",
+        speakerId: companion.id,
+        speakerName: companion.name,
+        text: companion.opening[index % companion.opening.length],
+        createdAt: Date.now() + index
+      }))
+    );
+    setView("group");
+  };
+
+  const sendGroupChatMessage = async (text: string) => {
+    if (groupSending || groupParticipants.length < 2) return;
+    const userMessage: GroupMessage = {
+      id: localMessageId(),
+      role: "user",
+      text,
+      createdAt: Date.now()
+    };
+    const nextMessages = [...groupMessages, userMessage].slice(-24);
+    setGroupMessages(nextMessages);
+    setGroupSending(true);
+    try {
+      const payload = await sendGroupMessage(groupParticipants, nextMessages);
+      const replies: GroupMessage[] = payload.replies.map((reply, index) => ({
+        id: localMessageId(),
+        role: "character",
+        speakerId: reply.speakerId,
+        speakerName: reply.speakerName,
+        text: reply.text,
+        createdAt: Date.now() + index
+      }));
+      setGroupMessages((current) => [...current, ...replies].slice(-30));
+    } catch {
+      const chinese = /[\u3400-\u9fff]/.test(text);
+      const first = groupParticipants[0];
+      const second = groupParticipants[1];
+      setGroupMessages((current) => [
+        ...current,
+        {
+          id: localMessageId(),
+          role: "character",
+          speakerId: first.id,
+          speakerName: first.name,
+          text: chinese
+            ? "先别急着把答案交给别人。你刚那句话，我想听你单独再说一遍。"
+            : "Don't hand that answer to someone else yet. I want to hear you say it again.",
+          createdAt: Date.now()
+        },
+        {
+          id: localMessageId(),
+          role: "character",
+          speakerId: second.id,
+          speakerName: second.name,
+          text: chinese
+            ? `我可没打算安静看着。${first.name}问完以后，轮到我挑你最藏不住的那一句。`
+            : `I'm not sitting this one out. After ${first.name}, I get the part you're trying hardest not to admit.`,
+          createdAt: Date.now() + 1
+        }
+      ]);
+    } finally {
+      setGroupSending(false);
+    }
+  };
+
+  const leaveGroupRoom = () => {
+    setGroupParticipants([]);
+    setGroupMessages([]);
+    setGroupSending(false);
+    setView("roleplay");
+  };
+
   const startScene = async (scene: Scene) => {
     const companion = companions.find((item) => item.id === scene.companionId) ?? companions[0];
     setSelectedCompanionId(companion.id);
@@ -2364,7 +2713,21 @@ export default function App() {
           <ScenesView onStartScene={startScene} selectedCompanion={selectedCompanion} />
         ) : null}
 
-        {view === "roleplay" ? <RoleplayView onStartRoleplay={startRoleplay} /> : null}
+        {view === "group" ? (
+          <GroupView
+            availableCompanions={allCompanions}
+            participants={groupParticipants}
+            messages={groupMessages}
+            sending={groupSending}
+            onStart={startGroupRoom}
+            onSend={sendGroupChatMessage}
+            onLeave={leaveGroupRoom}
+          />
+        ) : null}
+
+        {view === "roleplay" ? (
+          <RoleplayView onStartRoleplay={startRoleplay} onStartGroup={() => setView("group")} />
+        ) : null}
 
         {view === "device" ? (
           <DeviceView
