@@ -60,6 +60,7 @@ import type {
 import {
   createSpeechRecognizer,
   speakCompanionText,
+  speakCompanionTextAndWait,
   speechRecognitionSupported,
   speechSynthesisSupported,
   stopSpeaking
@@ -71,7 +72,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "group" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-4";
+const appVersion = "2026-12-25-5";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -1030,6 +1031,24 @@ const groupSuggestions = [
   "Team up on me."
 ];
 
+const groupVoiceStyles = [
+  "nightingale-whisper",
+  "peach-sweet",
+  "sultry-lazy",
+  "scarlet-mature",
+  "little-full-bright",
+  "pear-spicy",
+  "nightshade-seduction"
+];
+
+const groupVoicePresetFor = (companion: Companion) => {
+  if (/soren|adrian|kai/i.test(companion.name)) return "sultry-lazy";
+  if (/aya/i.test(companion.name)) return "nightingale-whisper";
+  if (/mira/i.test(companion.name)) return "peach-sweet";
+  const seed = [...companion.id].reduce((total, character) => total + character.charCodeAt(0), 0);
+  return groupVoiceStyles[seed % groupVoiceStyles.length];
+};
+
 function GroupView({
   availableCompanions,
   participants,
@@ -1037,7 +1056,8 @@ function GroupView({
   sending,
   onStart,
   onSend,
-  onLeave
+  onLeave,
+  onNotify
 }: {
   availableCompanions: Companion[];
   participants: Companion[];
@@ -1046,11 +1066,22 @@ function GroupView({
   onStart: (ids: string[]) => void;
   onSend: (text: string) => Promise<void>;
   onLeave: () => void;
+  onNotify: (message: string) => void;
 }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
+  const [voiceOn, setVoiceOn] = useState(
+    () => window.localStorage.getItem("vela-group-voice-on") === "true"
+  );
+  const [listening, setListening] = useState(false);
+  const [interim, setInterim] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
+  const recognitionRef = useRef<ReturnType<typeof createSpeechRecognizer>>(null);
+  const spokenIdsRef = useRef<Set<string>>(new Set());
+  const voiceQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const voiceRunRef = useRef(0);
   const roomActive = participants.length >= 2;
+  const participantKey = participants.map((participant) => participant.id).join(",");
 
   useEffect(() => {
     if (!roomActive) return;
@@ -1061,6 +1092,59 @@ function GroupView({
       });
     });
   }, [messages.length, roomActive, sending]);
+
+  useEffect(() => {
+    window.localStorage.setItem("vela-group-voice-on", String(voiceOn));
+    if (!voiceOn) stopSpeaking();
+  }, [voiceOn]);
+
+  useEffect(() => {
+    voiceRunRef.current += 1;
+    spokenIdsRef.current.clear();
+    stopSpeaking();
+    recognitionRef.current?.abort();
+    setListening(false);
+    setInterim("");
+  }, [participantKey]);
+
+  useEffect(() => {
+    if (!voiceOn) {
+      messages.forEach((message) => {
+        if (message.role === "character") spokenIdsRef.current.add(message.id);
+      });
+      return;
+    }
+
+    const fresh = messages.filter(
+      (message) => message.role === "character" && !spokenIdsRef.current.has(message.id)
+    );
+    fresh.forEach((message) => spokenIdsRef.current.add(message.id));
+    if (fresh.length === 0) return;
+
+    const run = voiceRunRef.current;
+    fresh.forEach((message) => {
+      const speaker =
+        participants.find((participant) => participant.id === message.speakerId) || participants[0];
+      if (!speaker) return;
+      voiceQueueRef.current = voiceQueueRef.current.then(async () => {
+        if (run !== voiceRunRef.current) return;
+        await speakCompanionTextAndWait(
+          message.text,
+          speaker,
+          groupVoicePresetFor(speaker)
+        );
+      });
+    });
+  }, [messages, participants, voiceOn]);
+
+  useEffect(
+    () => () => {
+      voiceRunRef.current += 1;
+      stopSpeaking();
+      recognitionRef.current?.abort();
+    },
+    []
+  );
 
   const toggleParticipant = (id: string) => {
     setSelectedIds((current) => {
@@ -1075,6 +1159,90 @@ function GroupView({
     if (!text || sending) return;
     setDraft("");
     void onSend(text);
+  };
+
+  const speakMessage = (message: GroupMessage) => {
+    const speaker =
+      participants.find((participant) => participant.id === message.speakerId) || participants[0];
+    if (!speaker) return;
+    if (!speechSynthesisSupported()) {
+      onNotify("This browser does not support voice playback.");
+      return;
+    }
+    voiceRunRef.current += 1;
+    stopSpeaking();
+    speakCompanionText(message.text, speaker, groupVoicePresetFor(speaker));
+  };
+
+  const toggleVoice = () => {
+    if (voiceOn) {
+      voiceRunRef.current += 1;
+      setVoiceOn(false);
+      stopSpeaking();
+      return;
+    }
+    if (!speechSynthesisSupported()) {
+      onNotify("This browser does not support voice playback.");
+      return;
+    }
+    messages.forEach((message) => {
+      if (message.role === "character") spokenIdsRef.current.add(message.id);
+    });
+    const latest = [...messages].reverse().find((message) => message.role === "character");
+    setVoiceOn(true);
+    if (latest) {
+      const speaker =
+        participants.find((participant) => participant.id === latest.speakerId) || participants[0];
+      if (speaker) {
+        const run = voiceRunRef.current;
+        voiceQueueRef.current = voiceQueueRef.current.then(async () => {
+          if (run !== voiceRunRef.current) return;
+          await speakCompanionTextAndWait(latest.text, speaker, groupVoicePresetFor(speaker));
+        });
+      }
+    } else {
+      onNotify("Send a message first, then turn voice on.");
+    }
+  };
+
+  const startListening = () => {
+    if (!speechRecognitionSupported()) {
+      onNotify("Voice input is not supported in this browser. Try Edge or Chrome.");
+      return;
+    }
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    voiceRunRef.current += 1;
+    stopSpeaking();
+    const recognizer = createSpeechRecognizer(
+      (text) => {
+        setInterim("");
+        setListening(false);
+        submit(text);
+      },
+      (text) => setInterim(text),
+      () => setListening(false),
+      (message) => {
+        setListening(false);
+        onNotify(message);
+      }
+    );
+    if (!recognizer) {
+      onNotify("Voice input is not available in this browser.");
+      return;
+    }
+    recognitionRef.current = recognizer;
+    setInterim("");
+    setListening(true);
+    try {
+      recognizer.start();
+    } catch {
+      setListening(false);
+      onNotify("Could not start the microphone.");
+    }
   };
 
   if (!roomActive) {
@@ -1194,6 +1362,16 @@ function GroupView({
                 </div>
                 <div className="message-meta">
                   <span>{formatTime(message.createdAt)}</span>
+                  {!isUser ? (
+                    <button
+                      className="message-speak"
+                      onClick={() => speakMessage(message)}
+                      aria-label={`Play ${speaker.name}'s voice`}
+                    >
+                      <Volume2 size={11} />
+                      Voice
+                    </button>
+                  ) : null}
                   {!isUser ? <span>{speaker.voice}</span> : null}
                 </div>
               </div>
@@ -1224,6 +1402,22 @@ function GroupView({
       </div>
 
       <div className="group-composer-wrap">
+        <div className="bottom-voice-row group-voice-row">
+          <button
+            className={`bottom-voice-toggle ${voiceOn ? "active" : ""}`}
+            onClick={toggleVoice}
+            type="button"
+            aria-label={voiceOn ? "Turn group voice off" : "Turn group voice on"}
+          >
+            {voiceOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
+            <span>{voiceOn ? "Group voice on" : "Group voice off"}</span>
+            <small>Auto-play each character</small>
+          </button>
+          <span className="group-voice-note">
+            {participants.length} distinct voices · tap Voice on any reply to replay it
+          </span>
+        </div>
+
         <div className="suggestion-row">
           {groupSuggestions.map((suggestion) => (
             <button key={suggestion} onClick={() => submit(suggestion)}>
@@ -1231,6 +1425,27 @@ function GroupView({
             </button>
           ))}
         </div>
+
+        {listening || interim ? (
+          <div className="voice-listening-bar">
+            <span className="voice-wave">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span>{interim || "Listening… speak to the whole room"}</span>
+            <button
+              type="button"
+              onClick={() => {
+                recognitionRef.current?.stop();
+                setListening(false);
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        ) : null}
+
         <form
           className="composer"
           onSubmit={(event) => {
@@ -1253,9 +1468,20 @@ function GroupView({
             }}
             placeholder="Message the whole room…"
           />
-          <button className="send-button" type="submit" aria-label="Send" disabled={!draft.trim() || sending}>
-            <Send size={18} />
-          </button>
+          {draft.trim() ? (
+            <button className="send-button" type="submit" aria-label="Send" disabled={sending}>
+              <Send size={18} />
+            </button>
+          ) : (
+            <button
+              className={`send-button ghost ${listening ? "listening" : ""}`}
+              type="button"
+              aria-label="Voice input"
+              onClick={startListening}
+            >
+              <Mic size={19} />
+            </button>
+          )}
         </form>
       </div>
     </div>
@@ -2722,6 +2948,7 @@ export default function App() {
             onStart={startGroupRoom}
             onSend={sendGroupChatMessage}
             onLeave={leaveGroupRoom}
+            onNotify={notify}
           />
         ) : null}
 

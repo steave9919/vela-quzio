@@ -11,7 +11,7 @@ const app = express();
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || "127.0.0.1";
 const baseUrl = (process.env.BASE_URL || `http://${host}:${port}`).replace(/\/$/, "");
-const appVersion = "2026-12-25-4";
+const appVersion = "2026-12-25-5";
 const aiApiKey = String(process.env.AI_API_KEY || "").trim();
 const aiConfigured = Boolean(aiApiKey);
 const aiBaseUrl = String(
@@ -1227,7 +1227,7 @@ app.get("/api/tts", async (request, response) => {
   const isChinese = /[\u3400-\u9fff]/.test(text);
   const character = String(request.query.character || "");
   const styleId = String(request.query.style || "peach-sweet");
-  const isMaleCharacter = /(soren|male|先生|男声)/i.test(character);
+  const isMaleCharacter = /(soren|adrian|kai|male|先生|男声)/i.test(character);
   const spokenText = isChinese ? softChinese(text) : text;
   const cacheKey = crypto
     .createHash("sha256")

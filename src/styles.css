@@ -3482,6 +3482,16 @@ h3 {
   padding-top: 5px;
 }
 
+.group-voice-row {
+  justify-content: space-between;
+}
+
+.group-voice-note {
+  color: #716974;
+  font-size: 8px;
+  line-height: 1.4;
+}
+
 .group-composer-wrap .send-button:disabled {
   opacity: 0.35;
 }

@@ -26,6 +26,7 @@ type RecognitionInstance = {
 type RecognitionConstructor = new () => RecognitionInstance;
 
 let currentAudio: HTMLAudioElement | null = null;
+let currentAudioDone: (() => void) | null = null;
 
 const getRecognitionConstructor = () => {
   const candidate = window as unknown as {
@@ -77,6 +78,8 @@ export const createSpeechRecognizer = (
 };
 
 export const stopSpeaking = () => {
+  currentAudioDone?.();
+  currentAudioDone = null;
   if (currentAudio) {
     currentAudio.pause();
     currentAudio.currentTime = 0;
@@ -86,7 +89,7 @@ export const stopSpeaking = () => {
 };
 
 export const speakCompanionText = (text: string, companion: Companion, voicePreset: string) => {
-  if (!speechSynthesisSupported() || !text.trim()) return;
+  if (!speechSynthesisSupported() || !text.trim()) return null;
   stopSpeaking();
 
   const params = new URLSearchParams({
@@ -101,4 +104,29 @@ export const speakCompanionText = (text: string, companion: Companion, voicePres
   void audio.play().catch((error) => {
     console.warn("Voice playback failed:", error);
   });
+  return audio;
 };
+
+export const speakCompanionTextAndWait = (
+  text: string,
+  companion: Companion,
+  voicePreset: string
+) =>
+  new Promise<void>((resolve) => {
+    const audio = speakCompanionText(text, companion, voicePreset);
+    if (!audio) {
+      resolve();
+      return;
+    }
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      if (currentAudio === audio) currentAudio = null;
+      if (currentAudioDone === done) currentAudioDone = null;
+      resolve();
+    };
+    currentAudioDone = done;
+    audio.addEventListener("ended", done, { once: true });
+    audio.addEventListener("error", done, { once: true });
+  });
