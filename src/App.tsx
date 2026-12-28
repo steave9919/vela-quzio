@@ -80,7 +80,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "group" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-21";
+const appVersion = "2026-12-25-22";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -1123,6 +1123,19 @@ const clientToyDirectiveFromText = (text: string): ToyDirective | null => {
   }
   if (/(steady|持续)/i.test(text)) {
     return { intensity: 36, pattern: "steady" };
+  }
+  if (
+    /(操我|干我|上了我|弄我|进来|插我|顶我|要我|睡我|做爱|用力|深一点|别停|继续操|继续干|快射|要射|高潮|fuck me|take me|inside me|harder|deeper|don't stop|make me come|make me cum)/i.test(
+      text
+    )
+  ) {
+    if (/(快射|要射|高潮|come|cum)/i.test(text)) {
+      return { intensity: 38, pattern: "wave" };
+    }
+    if (/(用力|深一点|操我|干我|插我|harder|deeper|fuck me)/i.test(text)) {
+      return { intensity: 62, pattern: "rise" };
+    }
+    return { intensity: 54, pattern: "wave" };
   }
   return null;
 };
