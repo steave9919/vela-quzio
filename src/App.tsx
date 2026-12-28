@@ -80,7 +80,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "group" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-16";
+const appVersion = "2026-12-25-17";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -2906,6 +2906,22 @@ export default function App() {
       });
   };
 
+  const sendRealChannels = (vibration: number, stroke: number) => {
+    if (realToy.status !== "connected" || !realToyAdapterRef.current) return;
+    void realToyAdapterRef.current
+      .setVibrationAndStroke(
+        clamp(vibration, 0, toy.maxIntensity),
+        clamp(stroke, 0, toy.maxIntensity)
+      )
+      .catch((error) => {
+        setRealToy({
+          status: "error",
+          protocolId: realToy.protocolId,
+          message: error instanceof Error ? error.message : "Dual-channel command failed."
+        });
+      });
+  };
+
   const applyConversation = (payload: {
     messages: Message[];
     memories: string[];
@@ -3223,8 +3239,11 @@ export default function App() {
     if (!directive || !toy.connected || !toy.aiControl) return;
     const intensity = directive.pattern === "stop" ? 0 : clamp(directive.intensity, 0, toy.maxIntensity);
     const activeProtocol = gattToyProtocols.find((protocol) => protocol.id === realToy.protocolId);
-    sendRealIntensity(intensity);
-    if (activeProtocol?.strokeCommand) sendRealStroke(intensity);
+    if (activeProtocol?.strokeCommand) {
+      sendRealChannels(intensity, intensity);
+    } else {
+      sendRealIntensity(intensity);
+    }
     setToy((current) => ({
       ...current,
       intensity,

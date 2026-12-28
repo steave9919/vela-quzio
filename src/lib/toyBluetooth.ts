@@ -46,6 +46,7 @@ export class BluetoothToyAdapter {
   private protocol: ToyProtocol;
   private device: BleDevice | null = null;
   private characteristic: BleCharacteristic | null = null;
+  private writeQueue: Promise<void> = Promise.resolve();
 
   constructor(protocol: ToyProtocol) {
     this.protocol = protocol;
@@ -98,6 +99,14 @@ export class BluetoothToyAdapter {
     await this.write(this.protocol.strokeCommand(intensity));
   }
 
+  async setVibrationAndStroke(vibration: number, stroke: number) {
+    await this.setIntensity(vibration);
+    if (!this.protocol.strokeCommand) return;
+    // Some BLE stacks drop back-to-back writes to the same characteristic.
+    await new Promise((resolve) => setTimeout(resolve, 35));
+    await this.setStroke(stroke);
+  }
+
   async stop() {
     await this.write(this.protocol.stopCommand);
     if (this.protocol.strokeStopCommand) await this.write(this.protocol.strokeStopCommand);
@@ -113,21 +122,25 @@ export class BluetoothToyAdapter {
   }
 
   private async write(frame: Uint8Array) {
-    if (!frame.length || !this.characteristic) return;
-    const properties = this.characteristic.properties;
-    const preferWithoutResponse = Boolean(properties?.writeWithoutResponse && properties?.write === false);
-    const methods = preferWithoutResponse
-      ? [this.characteristic.writeValueWithoutResponse, this.characteristic.writeValueWithResponse]
-      : [this.characteristic.writeValueWithResponse, this.characteristic.writeValueWithoutResponse];
-    for (const writeMethod of methods) {
-      if (!writeMethod) continue;
-      try {
-        await writeMethod.call(this.characteristic, frame);
-        return;
-      } catch {
-        // Some stacks expose both methods but only accept the one matching the characteristic properties.
+    const operation = this.writeQueue.then(async () => {
+      if (!frame.length || !this.characteristic) return;
+      const properties = this.characteristic.properties;
+      const preferWithoutResponse = Boolean(properties?.writeWithoutResponse && properties?.write === false);
+      const methods = preferWithoutResponse
+        ? [this.characteristic.writeValueWithoutResponse, this.characteristic.writeValueWithResponse]
+        : [this.characteristic.writeValueWithResponse, this.characteristic.writeValueWithoutResponse];
+      for (const writeMethod of methods) {
+        if (!writeMethod) continue;
+        try {
+          await writeMethod.call(this.characteristic, frame);
+          return;
+        } catch {
+          // Some stacks expose both methods but only accept the one matching the characteristic properties.
+        }
       }
-    }
-    throw new Error("The device write characteristic does not support writing.");
+      throw new Error("The device write characteristic does not support writing.");
+    });
+    this.writeQueue = operation.catch(() => undefined);
+    return operation;
   }
 }
