@@ -80,7 +80,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "group" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-20";
+const appVersion = "2026-12-25-21";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -802,7 +802,11 @@ function ChatView({
                 <span>
                   {companion.name} can feel the room · {toy.aiControl ? "AI control on" : "Manual"}
                 </span>
-                <strong>{toy.intensity}%</strong>
+                <strong>
+                  {toy.strokeIntensity > 0
+                    ? `V ${toy.intensity}% · S ${toy.strokeIntensity}%`
+                    : `${toy.intensity}%`}
+                </strong>
               </button>
             ) : (
               <button className="composer-device muted" onClick={onOpenDevice}>
