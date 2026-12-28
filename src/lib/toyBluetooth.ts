@@ -94,7 +94,12 @@ export class BluetoothToyAdapter {
     }
     if (intensity <= 0) {
       if (this.protocol.strokeStopCommand) await this.write(this.protocol.strokeStopCommand);
+      if (this.protocol.strokeDisableCommand) await this.write(this.protocol.strokeDisableCommand);
       return;
+    }
+    if (this.protocol.strokeEnableCommand) {
+      await this.write(this.protocol.strokeEnableCommand);
+      await new Promise((resolve) => setTimeout(resolve, 60));
     }
     await this.write(this.protocol.strokeCommand(intensity));
   }
@@ -103,13 +108,14 @@ export class BluetoothToyAdapter {
     await this.setIntensity(vibration);
     if (!this.protocol.strokeCommand) return;
     // Some BLE stacks drop back-to-back writes to the same characteristic.
-    await new Promise((resolve) => setTimeout(resolve, 35));
+    await new Promise((resolve) => setTimeout(resolve, 80));
     await this.setStroke(stroke);
   }
 
   async stop() {
     await this.write(this.protocol.stopCommand);
     if (this.protocol.strokeStopCommand) await this.write(this.protocol.strokeStopCommand);
+    if (this.protocol.strokeDisableCommand) await this.write(this.protocol.strokeDisableCommand);
   }
 
   disconnect() {

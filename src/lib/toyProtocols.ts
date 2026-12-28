@@ -22,6 +22,8 @@ export type ToyProtocol = {
   note: string;
   intensityCommand: (intensity: number) => ToyCommandFrame;
   strokeCommand?: (intensity: number) => ToyCommandFrame;
+  strokeEnableCommand?: ToyCommandFrame;
+  strokeDisableCommand?: ToyCommandFrame;
   stopCommand: ToyCommandFrame;
   strokeStopCommand?: ToyCommandFrame;
 };
@@ -67,6 +69,8 @@ export const toyProtocols: ToyProtocol[] = [
     note: "震动与伸缩双通道独立控制；伸缩范围为 20–255。",
     intensityCommand: svakomVibration10,
     strokeCommand: svakomStroke255,
+    strokeEnableCommand: Uint8Array.from([0x55, 0x08, 0x00, 0x00, 0x01, 0xff]),
+    strokeDisableCommand: Uint8Array.from([0x55, 0x08, 0x00, 0x00, 0x00, 0x00]),
     stopCommand: Uint8Array.from([0x55, 0x03, 0x00, 0x00, 0x00, 0x00]),
     strokeStopCommand: Uint8Array.from([0x55, 0x04, 0x00, 0x00, 0x00, 0x00, 0xaa])
   },
