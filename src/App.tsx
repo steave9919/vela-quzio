@@ -80,7 +80,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "group" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-18";
+const appVersion = "2026-12-25-19";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -1100,6 +1100,28 @@ const preferredChatLanguage = (): "zh" | "en" => {
 
 const languageForText = (text: string): "zh" | "en" =>
   /[\u3400-\u9fff]/.test(text) ? "zh" : "en";
+
+const clientToyDirectiveFromText = (text: string): ToyDirective | null => {
+  if (/(停下来|停止|关掉|关闭|别动|\bstop\b)/i.test(text)) {
+    return { intensity: 0, pattern: "stop" };
+  }
+  if (/(最快|最大|最强|开到|拉满|\bmax\b)/i.test(text)) {
+    return { intensity: 78, pattern: "pulse" };
+  }
+  if (/(加速|加快|快点|重一点|\bfaster\b|\bharder\b)/i.test(text)) {
+    return { intensity: 62, pattern: "rise" };
+  }
+  if (/(降速|减速|调低|慢一点|慢点|轻一点|缓一点|\bslower\b|\bgentle\b)/i.test(text)) {
+    return { intensity: 28, pattern: "wave" };
+  }
+  if (/(脉冲|\bpulse\b)/i.test(text)) {
+    return { intensity: 48, pattern: "pulse" };
+  }
+  if (/(steady|持续)/i.test(text)) {
+    return { intensity: 36, pattern: "steady" };
+  }
+  return null;
+};
 
 const localGroupOpening = (
   participants: Companion[],
@@ -3268,6 +3290,8 @@ export default function App() {
       createdAt: Date.now()
     };
     setMessages((current) => [...current, pending]);
+    const immediateToyDirective = clientToyDirectiveFromText(text);
+    if (immediateToyDirective) updateToyFromDirective(immediateToyDirective);
     setSending(true);
 
     try {

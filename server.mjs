@@ -11,7 +11,7 @@ const app = express();
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || "127.0.0.1";
 const baseUrl = (process.env.BASE_URL || `http://${host}:${port}`).replace(/\/$/, "");
-const appVersion = "2026-12-25-18";
+const appVersion = "2026-12-25-19";
 const aiApiKey = String(process.env.AI_API_KEY || "").trim();
 const aiConfigured = Boolean(aiApiKey);
 const aiBaseUrl = String(
@@ -765,7 +765,7 @@ const isMoanRequest = (text) =>
   );
 
 const isToyControlRequest = (text) =>
-  /(玩具|震动|伸缩|抽插|开到|最大档|最强|加速|加快|慢一点|轻一点|停下来|停止|别动|toy|vibrat|stroke|faster|slower|stop)/i.test(
+  /(玩具|震动|伸缩|抽插|开到|最大档|最强|加速|加快|降速|减速|调低|慢一点|慢点|轻一点|停下来|停止|别动|toy|vibrat|stroke|faster|slower|stop)/i.test(
     text
   );
 
@@ -779,7 +779,7 @@ const toyDirectiveFromText = (text) => {
   if (/(加速|加快|快点|重一点|faster|harder)/i.test(text)) {
     return { intensity: 62, pattern: "rise" };
   }
-  if (/(慢一点|轻一点|缓一点|slower|gentle)/i.test(text)) {
+  if (/(降速|减速|调低|慢一点|慢点|轻一点|缓一点|slower|gentle)/i.test(text)) {
     return { intensity: 28, pattern: "wave" };
   }
   if (/(脉冲|pulse)/i.test(text)) {
