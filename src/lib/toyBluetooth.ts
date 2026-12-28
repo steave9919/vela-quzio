@@ -87,8 +87,20 @@ export class BluetoothToyAdapter {
     await this.write(this.protocol.intensityCommand(intensity));
   }
 
+  async setStroke(intensity: number) {
+    if (!this.protocol.strokeCommand) {
+      throw new Error("This device does not expose a stroke channel.");
+    }
+    if (intensity <= 0) {
+      if (this.protocol.strokeStopCommand) await this.write(this.protocol.strokeStopCommand);
+      return;
+    }
+    await this.write(this.protocol.strokeCommand(intensity));
+  }
+
   async stop() {
     await this.write(this.protocol.stopCommand);
+    if (this.protocol.strokeStopCommand) await this.write(this.protocol.strokeStopCommand);
   }
 
   disconnect() {

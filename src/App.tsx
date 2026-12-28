@@ -80,7 +80,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "group" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-15";
+const appVersion = "2026-12-25-16";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -94,6 +94,7 @@ const initialToy: ToyState = {
   mode: "demo",
   name: "Demo device",
   intensity: 0,
+  strokeIntensity: 0,
   pattern: "steady",
   aiControl: true,
   maxIntensity: 78,
@@ -1779,7 +1780,8 @@ function DeviceView({
   realToy,
   onConnectProtocol,
   onDisconnectReal,
-  onSendRealIntensity
+  onSendRealIntensity,
+  onSendRealStroke
 }: {
   toy: ToyState;
   setToy: React.Dispatch<React.SetStateAction<ToyState>>;
@@ -1789,8 +1791,11 @@ function DeviceView({
   onConnectProtocol: (protocolId: string) => Promise<void>;
   onDisconnectReal: () => Promise<void>;
   onSendRealIntensity: (value: number) => void;
+  onSendRealStroke: (value: number) => void;
 }) {
   const [connecting, setConnecting] = useState(false);
+  const activeRealProtocol = gattToyProtocols.find((protocol) => protocol.id === realToy.protocolId);
+  const strokeSupported = Boolean(activeRealProtocol?.strokeCommand);
 
   const connectDemo = () => {
     if (realToy.status === "connected") void onDisconnectReal();
@@ -1802,6 +1807,7 @@ function DeviceView({
         consent: true,
         name: "VELA Demo · Pulse",
         intensity: 18,
+        strokeIntensity: 0,
         pattern: "wave"
       }));
       setConnecting(false);
@@ -1815,6 +1821,7 @@ function DeviceView({
       ...current,
       connected: false,
       intensity: 0,
+      strokeIntensity: 0,
       pattern: "stop",
       consent: false
     }));
@@ -1834,11 +1841,20 @@ function DeviceView({
   const setPattern = (pattern: ToyDirective["pattern"]) => {
     if (!toy.connected) return;
     onSendRealIntensity(pattern === "stop" ? 0 : Math.max(12, toy.intensity));
+    if (pattern === "stop" && strokeSupported) onSendRealStroke(0);
     setToy((current) => ({
       ...current,
       pattern,
-      intensity: pattern === "stop" ? 0 : Math.max(12, current.intensity)
+      intensity: pattern === "stop" ? 0 : Math.max(12, current.intensity),
+      strokeIntensity: pattern === "stop" ? 0 : current.strokeIntensity ?? 0
     }));
+  };
+
+  const updateStroke = (value: number) => {
+    if (!toy.connected || !strokeSupported) return;
+    const bounded = clamp(value, 0, toy.maxIntensity);
+    onSendRealStroke(bounded);
+    setToy((current) => ({ ...current, strokeIntensity: bounded }));
   };
 
   return (
@@ -1900,6 +1916,32 @@ function DeviceView({
           <span>0</span>
           <span>Your limit · {toy.maxIntensity}%</span>
         </div>
+
+        {strokeSupported ? (
+          <div className="stroke-control">
+            <div className="panel-heading">
+              <div>
+                <p className="eyebrow">Second channel</p>
+                <h3>Stroke</h3>
+              </div>
+              <strong className="intensity-value">{toy.strokeIntensity ?? 0}%</strong>
+            </div>
+            <input
+              className="intensity-slider"
+              type="range"
+              min="0"
+              max={toy.maxIntensity}
+              value={toy.strokeIntensity ?? 0}
+              onChange={(event) => updateStroke(Number(event.target.value))}
+              disabled={!toy.connected}
+              style={{ "--fill": `${((toy.strokeIntensity ?? 0) / toy.maxIntensity) * 100}%` } as React.CSSProperties}
+            />
+            <div className="slider-labels">
+              <span>Off</span>
+              <span>Independent from vibration · limit {toy.maxIntensity}%</span>
+            </div>
+          </div>
+        ) : null}
 
         <div className="pattern-grid">
           {(["steady", "pulse", "wave", "rise"] as const).map((pattern) => (
@@ -2805,6 +2847,7 @@ export default function App() {
         mode: "bridge",
         name: info.name,
         intensity: 18,
+        strokeIntensity: 0,
         pattern: "wave",
         consent: true
       }));
@@ -2832,6 +2875,7 @@ export default function App() {
       ...current,
       connected: false,
       intensity: 0,
+      strokeIntensity: 0,
       pattern: "stop",
       consent: false
     }));
@@ -2847,6 +2891,19 @@ export default function App() {
         message: error instanceof Error ? error.message : "Bluetooth command failed."
       });
     });
+  };
+
+  const sendRealStroke = (intensity: number) => {
+    if (realToy.status !== "connected" || !realToyAdapterRef.current) return;
+    void realToyAdapterRef.current
+      .setStroke(clamp(intensity, 0, toy.maxIntensity))
+      .catch((error) => {
+        setRealToy({
+          status: "error",
+          protocolId: realToy.protocolId,
+          message: error instanceof Error ? error.message : "Stroke command failed."
+        });
+      });
   };
 
   const applyConversation = (payload: {
@@ -3165,10 +3222,15 @@ export default function App() {
   const updateToyFromDirective = (directive?: ToyDirective) => {
     if (!directive || !toy.connected || !toy.aiControl) return;
     const intensity = directive.pattern === "stop" ? 0 : clamp(directive.intensity, 0, toy.maxIntensity);
+    const activeProtocol = gattToyProtocols.find((protocol) => protocol.id === realToy.protocolId);
     sendRealIntensity(intensity);
+    if (activeProtocol?.strokeCommand) sendRealStroke(intensity);
     setToy((current) => ({
       ...current,
       intensity,
+      strokeIntensity: activeProtocol?.strokeCommand
+        ? intensity
+        : current.strokeIntensity ?? 0,
       pattern: directive.pattern
     }));
   };
@@ -3350,6 +3412,7 @@ export default function App() {
             onConnectProtocol={connectRealProtocol}
             onDisconnectReal={disconnectRealToy}
             onSendRealIntensity={sendRealIntensity}
+            onSendRealStroke={sendRealStroke}
           />
         ) : null}
 

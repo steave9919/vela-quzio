@@ -87,6 +87,7 @@ export type ToyState = {
   mode: "demo" | "bridge";
   name: string;
   intensity: number;
+  strokeIntensity: number;
   pattern: ToyDirective["pattern"];
   aiControl: boolean;
   maxIntensity: number;

@@ -1911,6 +1911,16 @@ h3 {
   font-size: 8px;
 }
 
+.stroke-control {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.stroke-control .intensity-slider {
+  margin-top: 20px;
+}
+
 .pattern-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

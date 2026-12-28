@@ -21,7 +21,9 @@ export type ToyProtocol = {
   actuator: string;
   note: string;
   intensityCommand: (intensity: number) => ToyCommandFrame;
+  strokeCommand?: (intensity: number) => ToyCommandFrame;
   stopCommand: ToyCommandFrame;
+  strokeStopCommand?: ToyCommandFrame;
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -29,6 +31,11 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 const svakomVibration10 = (intensity: number) => {
   const level = clamp(Math.round((intensity / 100) * 10), 1, 10);
   return Uint8Array.from([0x55, 0x03, 0x00, 0x00, 0x01, level === 10 ? 0x0a : level]);
+};
+
+const svakomStroke255 = (intensity: number) => {
+  const value = clamp(Math.round(20 + (intensity / 100) * 235), 20, 255);
+  return Uint8Array.from([0x55, 0x04, 0x00, 0x00, 0x01, value, 0xaa]);
 };
 
 export const toyProtocols: ToyProtocol[] = [
@@ -56,10 +63,12 @@ export const toyProtocols: ToyProtocol[] = [
     serviceUuid: "0000ffe0-0000-1000-8000-00805f9b34fb",
     writeUuid: "0000ffe1-0000-1000-8000-00805f9b34fb",
     image: svakomSf414aImage,
-    actuator: "震动",
-    note: "当前版本控制震动；伸缩保持关闭，后续可单独增加动作控制。",
+    actuator: "震动 + 伸缩",
+    note: "震动与伸缩双通道独立控制；伸缩范围为 20–255。",
     intensityCommand: svakomVibration10,
-    stopCommand: Uint8Array.from([0x55, 0x03, 0x00, 0x00, 0x00, 0x00])
+    strokeCommand: svakomStroke255,
+    stopCommand: Uint8Array.from([0x55, 0x03, 0x00, 0x00, 0x00, 0x00]),
+    strokeStopCommand: Uint8Array.from([0x55, 0x04, 0x00, 0x00, 0x00, 0x00, 0xaa])
   },
   {
     id: "joyhub-j-mirage3",
