@@ -26,6 +26,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   UserRound,
   Users,
   Volume2,
@@ -38,11 +39,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { companions, patternLabels, roleplayCharacters, scenes, suggestions } from "./lib/data";
 import {
   createCustomCompanion,
+  deleteConversationPermanently,
   ensureConversation,
   generatePortrait,
   getCustomCompanions,
   getGroupRoom,
   getGroupRooms,
+  hideConversation,
   login,
   logout,
   sendConversationMessage,
@@ -80,7 +83,7 @@ import { defaultVoicePresetId, voicePresets } from "./lib/voices";
 type View = "discover" | "chat" | "group" | "roleplay" | "scenes" | "device" | "profile";
 
 const brand = "VELA";
-const appVersion = "2026-12-25-22";
+const appVersion = "2026-12-29-1";
 
 const initialProfile: ProfileState = {
   ageVerified: false,
@@ -549,6 +552,7 @@ function ChatView({
   onSend,
   onOpenDevice,
   onOpenMemory,
+  onOpenChatData,
   onNotify,
   onVoicePresetChange,
   sending
@@ -566,6 +570,7 @@ function ChatView({
   onSend: (text: string) => Promise<void>;
   onOpenDevice: () => void;
   onOpenMemory: () => void;
+  onOpenChatData: () => void;
   onNotify: (message: string) => void;
   onVoicePresetChange: (id: string) => void;
   sending: boolean;
@@ -737,6 +742,9 @@ function ChatView({
           </button>
           <button className="icon-button" onClick={onOpenDevice} aria-label="Device">
             <SlidersHorizontal size={19} />
+          </button>
+          <button className="icon-button" onClick={onOpenChatData} aria-label="Chat data options">
+            <Trash2 size={19} />
           </button>
         </div>
       </header>
@@ -2309,6 +2317,97 @@ function MemoryModal({
   );
 }
 
+function ChatDataModal({
+  companion,
+  onClose,
+  onClearVisible,
+  onDeletePermanent
+}: {
+  companion: Companion;
+  onClose: () => void;
+  onClearVisible: () => Promise<void>;
+  onDeletePermanent: () => Promise<void>;
+}) {
+  const [working, setWorking] = useState<"clear" | "delete" | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const run = async (action: "clear" | "delete", callback: () => Promise<void>) => {
+    setWorking(action);
+    try {
+      await callback();
+    } catch {
+      // The parent handler owns user-facing error messages.
+    } finally {
+      setWorking(null);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onMouseDown={working ? undefined : onClose}>
+      <div className="modal chat-data-modal" onMouseDown={(event) => event.stopPropagation()}>
+        <button className="modal-close" onClick={onClose} disabled={Boolean(working)}>
+          <X size={19} />
+        </button>
+        <p className="eyebrow">Chat data</p>
+        <h2>Choose what happens to this conversation.</h2>
+        <p className="modal-subtitle">
+          These controls affect your private conversation with {companion.name}.
+        </p>
+
+        <div className="chat-data-actions">
+          <div className="chat-data-card">
+            <span className="chat-data-icon">
+              <Eye size={20} />
+            </span>
+            <div>
+              <h3>Clear visible chat</h3>
+              <p>
+                Removes the current chat from the screen. Messages, memories and learned preferences remain stored in the background.
+              </p>
+            </div>
+            <button
+              className="button button-ghost"
+              disabled={Boolean(working)}
+              onClick={() => void run("clear", onClearVisible)}
+            >
+              {working === "clear" ? "Clearing…" : "Clear display"}
+            </button>
+          </div>
+
+          <div className={`chat-data-card danger ${confirmDelete ? "confirming" : ""}`}>
+            <span className="chat-data-icon">
+              <Trash2 size={20} />
+            </span>
+            <div>
+              <h3>Delete permanently</h3>
+              <p>
+                Deletes every message visible or hidden, plus all memories for {companion.name}. The conversation will return to its original opening.
+              </p>
+            </div>
+            <button
+              className="button button-danger"
+              disabled={Boolean(working)}
+              onClick={() => {
+                if (!confirmDelete) {
+                  setConfirmDelete(true);
+                  return;
+                }
+                void run("delete", onDeletePermanent);
+              }}
+            >
+              {working === "delete"
+                ? "Deleting…"
+                : confirmDelete
+                  ? "Confirm permanent delete"
+                  : "Delete permanently"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function CharacterCreator({
   onClose,
   onCreated
@@ -2837,6 +2936,7 @@ export default function App() {
   const [sending, setSending] = useState(false);
   const [conversationLoading, setConversationLoading] = useState(true);
   const [showMemory, setShowMemory] = useState(false);
+  const [showChatData, setShowChatData] = useState(false);
   const [showPlans, setShowPlans] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [showCreator, setShowCreator] = useState(false);
@@ -2983,6 +3083,36 @@ export default function App() {
       notify(error instanceof Error ? error.message : "Could not open this conversation.");
     } finally {
       setConversationLoading(false);
+    }
+  };
+
+  const clearVisibleConversation = async () => {
+    try {
+      stopSpeaking();
+      const payload = await hideConversation(selectedCompanion.id);
+      applyConversation(payload);
+      setActiveScene(null);
+      setShowChatData(false);
+      notify("Visible chat cleared — memories remain stored.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not clear the visible chat.");
+    }
+  };
+
+  const permanentlyDeleteConversation = async () => {
+    try {
+      stopSpeaking();
+      await deleteConversationPermanently(selectedCompanion.id);
+      const payload = await ensureConversation(
+        selectedCompanion.id,
+        selectedCompanion.opening.join("\n\n")
+      );
+      applyConversation(payload);
+      setActiveScene(null);
+      setShowChatData(false);
+      notify("Chat and memories permanently deleted.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not permanently delete the chat.");
     }
   };
 
@@ -3429,6 +3559,7 @@ export default function App() {
             onSend={sendMessage}
             onOpenDevice={() => setView("device")}
             onOpenMemory={() => setShowMemory(true)}
+            onOpenChatData={() => setShowChatData(true)}
             onNotify={notify}
             onVoicePresetChange={setVoicePreset}
             sending={sending}
@@ -3498,6 +3629,15 @@ export default function App() {
           companion={selectedCompanion}
           memories={displayedMemories}
           onClose={() => setShowMemory(false)}
+        />
+      ) : null}
+
+      {showChatData ? (
+        <ChatDataModal
+          companion={selectedCompanion}
+          onClose={() => setShowChatData(false)}
+          onClearVisible={clearVisibleConversation}
+          onDeletePermanent={permanentlyDeleteConversation}
         />
       ) : null}
 

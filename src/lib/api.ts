@@ -246,6 +246,16 @@ export const resetConversation = (companionId: string) =>
     method: "POST"
   });
 
+export const hideConversation = (companionId: string) =>
+  request<ConversationPayload>(`/api/conversations/${encodeURIComponent(companionId)}/hide`, {
+    method: "POST"
+  });
+
+export const deleteConversationPermanently = (companionId: string) =>
+  request<{ ok: true }>(`/api/conversations/${encodeURIComponent(companionId)}`, {
+    method: "DELETE"
+  });
+
 export const legacyChat = (companion: Companion, messages: Message[]) =>
   request<ChatResponse>("/api/chat", {
     method: "POST",

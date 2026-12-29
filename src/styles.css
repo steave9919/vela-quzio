@@ -2596,6 +2596,71 @@ h3 {
   background: transparent;
 }
 
+.chat-data-modal {
+  width: min(100%, 650px);
+}
+
+.chat-data-actions {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chat-data-card {
+  padding: 15px;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.chat-data-card > div {
+  min-width: 0;
+}
+
+.chat-data-card h3 {
+  font-size: 13px;
+}
+
+.chat-data-card p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.55;
+}
+
+.chat-data-icon {
+  width: 39px;
+  height: 39px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: #d8bdc4;
+  background: rgba(226, 166, 170, 0.08);
+}
+
+.chat-data-card.danger {
+  border-color: rgba(220, 105, 114, 0.15);
+}
+
+.chat-data-card.danger .chat-data-icon {
+  color: #eaa0a7;
+  background: rgba(220, 105, 114, 0.09);
+}
+
+.chat-data-card.danger.confirming {
+  border-color: rgba(231, 108, 118, 0.42);
+  background: rgba(220, 105, 114, 0.055);
+}
+
+.chat-data-card .button {
+  white-space: nowrap;
+}
+
 .plans-modal {
   width: min(100%, 580px);
 }
@@ -4136,6 +4201,15 @@ h3 {
 
   .modal {
     padding: 25px 20px;
+  }
+
+  .chat-data-card {
+    grid-template-columns: auto 1fr;
+  }
+
+  .chat-data-card .button {
+    grid-column: 1 / -1;
+    width: 100%;
   }
 
   .creator-modal {

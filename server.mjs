@@ -11,7 +11,7 @@ const app = express();
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || "127.0.0.1";
 const baseUrl = (process.env.BASE_URL || `http://${host}:${port}`).replace(/\/$/, "");
-const appVersion = "2026-12-25-22";
+const appVersion = "2026-12-29-1";
 const aiApiKey = String(process.env.AI_API_KEY || "").trim();
 const aiConfigured = Boolean(aiApiKey);
 const aiBaseUrl = String(
@@ -2610,6 +2610,47 @@ app.post("/api/conversations/:companionId/reset", async (request, response) => {
   if (conversation) {
     await run("DELETE FROM conversations WHERE id = ?", [conversation.id]);
   }
+  response.json({ ok: true });
+});
+
+app.post("/api/conversations/:companionId/hide", async (request, response) => {
+  const identity = await getIdentity(request, response, true);
+  const companionId = String(request.params.companionId || "").slice(0, 50);
+  if (!/^[a-z0-9_-]+$/i.test(companionId)) {
+    return response.status(400).json({ error: "Invalid companion." });
+  }
+  const owner = ownerWhere(identity);
+  const id = makeId("cnv");
+  await run(
+    `INSERT INTO conversations (id, ${owner.column}, companion_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?)`,
+    [id, owner.value, companionId, now(), now()]
+  );
+  const conversation = await get(
+    `SELECT * FROM conversations WHERE id = ? AND ${owner.column} = ? LIMIT 1`,
+    [id, owner.value]
+  );
+  response.status(201).json(await conversationPayload(conversation, identity));
+});
+
+app.delete("/api/conversations/:companionId", async (request, response) => {
+  const identity = await getIdentity(request, response, true);
+  const companionId = String(request.params.companionId || "").slice(0, 50);
+  if (!/^[a-z0-9_-]+$/i.test(companionId)) {
+    return response.status(400).json({ error: "Invalid companion." });
+  }
+  const owner = ownerWhere(identity);
+  const conversations = await all(
+    `SELECT id FROM conversations WHERE ${owner.column} = ? AND companion_id = ?`,
+    [owner.value, companionId]
+  );
+  for (const conversation of conversations) {
+    await run("DELETE FROM conversations WHERE id = ?", [conversation.id]);
+  }
+  await run(
+    `DELETE FROM companion_memories WHERE ${owner.column} = ? AND companion_id = ?`,
+    [owner.value, companionId]
+  );
   response.json({ ok: true });
 });
 
